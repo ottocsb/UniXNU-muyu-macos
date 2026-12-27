@@ -315,7 +315,7 @@ userdata 边界与 Android 读出的 GPT 一致，主 GPT 的头和条目 CRC �
 
 这证明 16 KiB 页内核能在 SM8635 上启动，根策略签名通过内核验证（失败会在 UFS 启动前停下），UFS 读取正常。数据盘在 UFS 之后才启动，因此尚未测到；根镜像内容、挂载和写入也未测。
 
-## P08 根启动（离线通过，等待改分区）
+## P08 根启动（实机进入 launchd，停在 mount-phase-1）
 
 启动参数以 `native-ufs-root=1 muyu-root-partition=unixnu` 取代 `native-ufs-probe=10`，固件应用 `patches/uefi/muyu-macos-p08.patch`。首次启动不加 `data-persist`，数据卷只在内存中，系统窗口只读，内核不向 UFS 写数据。
 
@@ -338,3 +338,18 @@ apply 前需先卸载 TWRP 的 `/data/user/0` 和 `/sdcard` 绑定挂载，否�
 用户在 TWRP 中把 `userdata-root.img` 写入 unixnu。WSL 下整盘传输不可靠：`adb exec-in` 只写了约 145 MB 就静默结束，`adb push` 到块设备约 3.5 GB 后 adbd 卡死。改为每 512 MiB 一块，先 push 到 `/tmp` 核对 MD5，再 dd 写入并清缓存回读，已正确的块跳过，33 块全部通过。
 
 最后清缓存整体回读 17603493888 字节，SHA-256 为 35b1c581c7074c626b4b3750af93901a988425e42671f1aaeafd7fd6e13de199，与本地镜像一致；主 GPT 不变。
+
+### P08 首次实机结果（2026-12-27 UTC）
+
+16:31:36 执行一次 `fastboot boot`，两步均为 OKAY。照片显示内核从 unixnu 挂载根系统，`/sbin/launchd` 作为 pid 1 运行，dyld 共享缓存已映射，launchd 打印 `Darwin Bootstrapper Version 7.0.0`，随后运行 fsck 和 fsck_apfs。这是 macOS 27.3 用户空间首次在本机运行。
+
+最后停在 `userspace panic: boot task failure: mount-phase-1 - exited due to SIGABRT`。原版 `apfs_boot_util` 要在根容器中创建 VM 卷，而根容器只读。
+
+同时 disk2 反复报告 `device is not ready`。disk2 应为数据盘：NativeRamBlock 对超过 2 GiB 的种子没有纯内存模式，持久存储打开前写入一律返回未就绪。P08 小节中“数据卷只在内存中”的判断有误，不加 `data-persist` 时数据卷不可写。
+
+## P09 挂载替换程序与持久数据（离线通过，未上机）
+
+- `apfs-boot-shim=1`：用官方 `scripts/macos-boot-shims/apfs_boot_util.c` 替换。在 Mac 上以 macOS 27.0 SDK 编译为 arm64e，按 16384 页临时签名；再用 `addon-add-dir.py` 做成附加包，用 `trust-append-module.py` 把 CDHash 追加到信任缓存。载荷参数为 `--gpu-addon`，包内没有 GPU 插件。
+- `data-persist=2 data-reset=1`：数据写入 unixnu 末尾的窗口，LBA 41763999..61687551，在根镜像（止于 41081599）之后，并避开末尾 1 GiB 预留区。驱动对每条写命令再次核对窗口，窗口外一律拒绝。`data-reset=1` 使每次启动都从种子重新开始，调试稳定后去掉。
+
+固件应用 `patches/uefi/muyu-macos-p09.patch`，内核不变。镜像 56008704 字节，SHA-256 为 918cb7b1c2bc2b244798b59efd82d48079777601a27531898499c846989eb5a6，离线检查通过。
