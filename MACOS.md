@@ -370,7 +370,7 @@ apply 前需先卸载 TWRP 的 `/data/user/0` 和 `/sdcard` 绑定挂载，否�
 
 16:46:17 执行一次 `fastboot boot`，两步均为 OKAY。launchd 不再中止，照片显示进程号到 758 时系统仍在运行，没有 panic。画面进入循环：seputil 反复启动并以 0 退出（本机没有 SEP）；另有 xpcproxy 反复以 0x4e00（退出码 78）结束，尚不知对应哪些服务。`Early boot complete` 和 WindowServer 的画面没有拍到。显示、输入和 GPU 驱动尚未接入。
 
-## P11 显示、软件 AES 与 en0（离线通过，未上机）
+## P11 显示、软件 AES 与 en0（实机黑屏后自动重启，原因未知）
 
 目标是让 WindowServer 打开显示。tb321fu 的记录表明，只加显示时 WindowServer 不会打开它：AppleImage4 会一直等待 IOAESAccelerator，WindowServer 还要等以太网地址生成的 TimeSync 时钟。因此三项一起接入。
 
@@ -389,3 +389,18 @@ apply 前需先卸载 TWRP 的 `/data/user/0` 和 `/sdcard` 绑定挂载，否�
 内核 SHA-256 为 ffb87ff63ff7bcc3a0e4b19bc29fca06449b3fa9d8f2484fbdddce53dcffd481；镜像 56057856 字节，SHA-256 为 2324aad5ec04fe845468aa16e79f9d56f69a909e2ab198f0e1d60383fb17571c。
 
 预期：屏幕文字在 WindowServer 提交第一帧后停止更新。尚无 GPU 驱动，tb321fu 在同一阶段约 30 秒后因找不到 Metal 设备而中止 WindowServer，因此这一步不会出现可用桌面。
+
+### P11 首次实机结果（2026-12-27 UTC）
+
+17:30:43 执行一次 `fastboot boot`，两步均为 OKAY。用户看到进程号滚动，随后黑屏，然后自动回到 Android；没有照片。约 17:33 时 Android 已重新启动，因此 macOS 运行不超过两分多钟。Android 侧没有可读的崩溃记录。黑屏是否由 WindowServer 接管显示造成、重启由谁触发，都没有证据。
+
+## P12 日志保存（离线通过，未上机）
+
+- `package/macos/MuyuLog.c`（`log=1`）：每 250 ms 把内核消息缓冲的新增内容写入 NativeUfs 的日志窗口，先写正文再写头部。窗口是 unixnu 的最后 32 MiB（LBA 61941504..61949695），在原有 1 GiB 预留区内，与根镜像和 Data 存储不重叠。驱动同时登记了其下方 256 MiB 的导出区，本写入器不使用。
+- `scripts/read-muyu-log.py`：在 TWRP 中只读取回日志。
+- 内核崩溃前最后不足 250 ms 的内容可能丢失，崩溃信息本身不写入。
+- 主机测试以模拟存储覆盖了环形缓冲回绕和窗口写满，读回内容一致，AddressSanitizer 无报告。
+
+其他改动只有固件参数与屏幕标记。编译记录 1090 条，PAC 0 处不匹配，354 个跳转落点正确，没有新增未定义符号，ParseKernel 成功。
+
+内核 SHA-256 为 33a599064b22825716e3f0b9a76a6672e953babeb6bf05a4f3d50274b1c938c2；镜像 56057856 字节，SHA-256 为 44fafef1acd5cc23d66bd2bcca0a0ada1318c3bef74551081052bd901da62f7a。

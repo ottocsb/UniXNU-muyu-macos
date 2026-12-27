@@ -22,6 +22,7 @@ extern "C" void ethernetStaticInit(void) __asm__("__GLOBAL__sub_I_MuyuEthernet.c
 extern "C" IOService *native_legacy_display_allocate(void);
 extern "C" void native_legacy_display_probe(void);
 extern "C" void native_legacy_display_late_probe(void);
+extern "C" void muyu_log_start(void);
 
 static constexpr uint32_t kDotsPerInch = 344;   // 3200 x 2136 on 11.2 inches
 static bool registered;
@@ -126,6 +127,7 @@ static IOService *makeNub(const PE_Video &video) {
 
 // bsd_autoconf, after IOKitBSDInit: IOSurface matches the IOBSD resource.
 void native_legacy_display_late_probe(void) {
+    muyu_log_start();
     if (!registered) {
         printf("muyu display: not started\n");
         return;

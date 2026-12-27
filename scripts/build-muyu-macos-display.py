@@ -314,6 +314,7 @@ compile_cpp(KITS / 'MuyuEthernet.cpp', ethernet_obj, '-I', OUT / 'include', f'-D
 compile_cpp(KITS / 'MuyuDisplay.cpp', OUT / 'MuyuDisplay.o')
 compile_cpp(KITS / 'MuyuDisplaySurface.cpp', OUT / 'MuyuDisplaySurface.o')
 compile_kernel('osfmk/DEVELOPMENT/startup.o.json', KITS / 'MuyuDisplayAbsent.c', OUT / 'MuyuDisplayAbsent.o', ['-mgeneral-regs-only'])
+compile_kernel('bsd/DEVELOPMENT/kern_exec.o.json', KITS / 'MuyuLog.c', OUT / 'MuyuLog.o', ['-mgeneral-regs-only'])
 
 bound = {}
 bind(display_obj, 'NativeLegacyDisplay', abi, ('25IOMobileFramebufferLegacy',), bound)
@@ -341,7 +342,7 @@ for stem, content in (('original-bindings', text), ('original-addresses', addres
 archive = OUT / 'libNativeLegacyDisplay.late.a'
 archive.unlink(missing_ok=True)
 run(['xcrun', 'ar', 'rcs', archive, *(keep_constructor(o) for o in (display_obj, aes_obj, ethernet_obj)),
-     *(OUT / f'{n}.o' for n in ('MuyuDisplay', 'MuyuDisplaySurface', 'MuyuDisplayAbsent', 'original-bindings', 'original-addresses'))])
+     *(OUT / f'{n}.o' for n in ('MuyuDisplay', 'MuyuDisplaySurface', 'MuyuDisplayAbsent', 'MuyuLog', 'original-bindings', 'original-addresses'))])
 sources = [*sorted(gop.parent.glob('*.h')), gop, aes, aes.with_name('OriginalAESABI.h'), *sorted(KITS.glob('Muyu*.c*')), *sorted(FIXTURES.glob('*.json'))]
 (OUT / 'build-report.json').write_text(json.dumps(dict(
     archive_sha256=sha(archive), kernelcache_sha256=abi['kernelcache_sha256'],
