@@ -48,3 +48,32 @@ Windows ADB 只读复核 muyu、SM8635、OS4.0.4.0.XOYCNXM、槽位 A，未见 u
 WSL 已实际完成 182 个补丁的构建，启用 CONFIG_XNU_KERNEL_CHAINED_FIXUPS。arm64e MH_EXECUTE 含 LC_SEGMENT_SPLIT_INFO 和 LC_DYLD_CHAINED_FIXUPS，llvm-nm -u 无未定义符号。本次 native.macho SHA-256 为 279566e247f9e066c2782030d1f5164264177082991398ad0f809ab35b40a0d8。构建时间和路径可能改变下一次摘要。
 
 首次链接发现 Linux 的 libcc_kext 固定为 arm64 iOS 17，现按 profile 生成并按目标更新缓存。reference-only.patch 只随 macOS 参考配置应用，移除缺失的退出跟踪钩子和 owner root 认证失败后的重试，未提供 GPU addon 时拒绝该路径。预链接通过栈符号和重定位检查后停在缺少源码 corecrypto 的 __fips_hmacs。不能把裸内核作为可启动的内核集合。
+
+## P01 屏幕诊断（仅离线验证）
+
+本机 Android 启动属性为 dtb_idx=3、dtbo_idx=0。旧资料的 4/24 不适用。使用[小米原厂线刷包](https://bn.d.miui.com/OS4.0.4.0.XOYCNXM/muyu_images_OS4.0.4.0.XOYCNXM_20261117.0000.00_17.0_cn_8306d3c307.tgz)，完整文件 MD5 为 8306d3c307a0b29e19a036da51778086。只解包，不运行包内刷机脚本。boot v4 内核 36751872 字节、无 ramdisk。init_boot v4 含 2588412 字节 ramdisk。vendor_boot v4 页长 4096、一个 vendor ramdisk 分片、四个 DTB。dtbo 只有一个覆盖层，型号为 Muyu SM8635。合并树的 GIC、UFS、8 个 CPU reg 与板级 DTS 一致，splash 与 Mu 的 Display_Reserved 均为 0xe3940000 + 0x02b00000。原厂 memory/reg 为占位值，不能推断 6 GiB 可用。
+
+P01 在原厂启动链加载的临时 Android v4 内核位置放置 gzip(BootShim + FD)，后附原厂合并 DTB。BootShim 复制 3 MiB FD 到 muyu 的 0xa7100000。无 ramdisk、XNU、FAT、DarwinBoot 或系统安装入口。历史 compose-muyu-v0-uefi.py 需要已有 v0 基线和 FAT，本次 v4 只做离线验证，不能作为已获准上机的 v0 轮次使用。
+
+复现时在独立 Mu-Silicium 30cadfb43a8c2a234117a5503ca5b5c0058116c1 检出中初始化子模块。Mu_Basecore 用其自带的 c96049e1353260dadb7477a5ab70dec868db6c65，框架锁定的 cfb93724a06ff86ff5ba971413368a7809ee42a5 无法应用 Auth-Service.patch。使用项目 pip-requirements.txt 的虚拟环境，安装 acpica-tools、nasm，按本仓库 .github/workflows/build-muyu-firmware.yml 校验并放置 OneCrypto DEBUG/AARCH64。以下命令在设备仓库执行，MU 和 STOCK 分别为独立 Mu 检出和原厂镜像目录的绝对路径。
+
+```bash
+set -eu
+for name in unixnu-integration sec-entry-arg reserve-abl-boot-memory macos-screen; do
+    git -C "$MU" apply --ignore-space-change --unidiff-zero "$PWD/patches/uefi/muyu-$name.patch"
+done
+git -C "$MU/Mu_Basecore" submodule update --init --depth 1 -- \
+    BaseTools/Source/C/BrotliCompress/brotli MdeModulePkg/Library/BrotliCustomDecompressLib/brotli \
+    MdePkg/Library/BaseFdtLib/libfdt MdePkg/Library/MipiSysTLib/mipisyst SecurityPkg/DeviceSecurity/SpdmLib/libspdm
+python3 ../UniXNU/unixnu firmware -D . --os macos-27 --uefi "$MU" \
+    --edk2 "$MU/Mu_Basecore" --clang-bin /usr/lib/llvm-18/bin -j6
+python3 scripts/muyu-stock-dtb.py "$STOCK" "$STOCK/muyu-3-0.dtb"
+python3 ../UniXNU/unixnu bootimg -D . --os macos-27 --uefi "$MU" \
+    --fd "$MU/Build/muyuPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd" \
+    --dtb "$STOCK/muyu-3-0.dtb" --ramdisk none -o "$STOCK/muyu-p01.img"
+python3 scripts/check-muyu-p01.py "$STOCK/muyu-p01.img"
+```
+
+本次镜像 2920448 字节，SHA-256 为 8592589968f447ca3403442d314cfa4212bf792c0e8d8903373deb6d34437b39。检查器只接受本次已检查的构建。新构建摘要如有变化须重新审查。解压 FVMAIN 共 95 个文件，未发现检查器列出的 12 个存储及加载模块。变量使用 PcdEmuVariableNvModeEnable。BDS 在调用次级存储初始化前打印 MUYU UEFI P01、AfterConsole 与 GOP 尺寸，等待 30 秒后请求冷复位。不能据此证明闭源高通 DXE 绝无写盘行为，也不能保证能到达该回调。
+
+恢复预案为只做 RAM 测试，事前确认同一设备、版本、槽位、电量与现场录像。卡死时长按电源键强制重启，必要时电源加音量下回到 fastboot 并停止。正常返回后用 ADB 核对 Android 和槽位。不切槽、不刷写、不清数据、不锁引导加载器。屏幕录像才是 P01 启动证据。

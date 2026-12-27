@@ -1,0 +1,127 @@
+diff --git a/Platforms/Xiaomi/muyuPkg/Include/APRIORI.inc b/Platforms/Xiaomi/muyuPkg/Include/APRIORI.inc
+index f2b39f6..e14960d 100644
+--- a/Platforms/Xiaomi/muyuPkg/Include/APRIORI.inc
++++ b/Platforms/Xiaomi/muyuPkg/Include/APRIORI.inc
+@@ -39,14 +39,9 @@ APRIORI DXE {
+ 
+   INF Binaries/muyu/QcomPkg/Drivers/PmicDxe/PmicDxeLa.inf
+ 
+-  INF MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoDxe.inf
+-  INF MdeModulePkg/Universal/Disk/PartitionDxe/PartitionDxe.inf
+   INF MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishDxe.inf
+ 
+-  INF Binaries/muyu/QcomPkg/Drivers/SdccDxe/SdccDxe.inf
+-  INF Binaries/muyu/QcomPkg/Drivers/UFSDxe/UFSDxe.inf
+ 
+-  INF FatPkg/EnhancedFatDxe/Fat.inf
+ 
+   INF Binaries/muyu/QcomPkg/Drivers/TzDxe/TzDxeLA.inf
+ 
+@@ -87,9 +82,7 @@ APRIORI DXE {
+ 
+   INF MdeModulePkg/Bus/Usb/UsbBusDxe/UsbBusDxe.inf
+   INF MdeModulePkg/Bus/Usb/UsbKbDxe/UsbKbDxe.inf
+-  INF MdeModulePkg/Bus/Usb/UsbMassStorageDxe/UsbMassStorageDxe.inf
+ 
+-  INF Binaries/muyu/QcomPkg/Drivers/UsbMsdDxe/UsbMsdDxe.inf
+   INF Binaries/muyu/QcomPkg/Drivers/UsbDeviceDxe/UsbDeviceDxe.inf
+   INF Binaries/muyu/QcomPkg/Drivers/UsbConfigDxe/UsbConfigDxe.inf
+   INF Binaries/muyu/QcomPkg/Drivers/ButtonsDxe/ButtonsDxe.inf
+diff --git a/Platforms/Xiaomi/muyuPkg/Include/DXE.inc b/Platforms/Xiaomi/muyuPkg/Include/DXE.inc
+index 52de437..d5c061f 100644
+--- a/Platforms/Xiaomi/muyuPkg/Include/DXE.inc
++++ b/Platforms/Xiaomi/muyuPkg/Include/DXE.inc
+@@ -35,16 +35,8 @@
+   INF Binaries/muyu/QcomPkg/Drivers/PmicDxe/PmicDxeLa.inf
+ 
+   INF MdeModulePkg/Universal/DevicePathDxe/DevicePathDxe.inf
+-  # Publish the Android boot image FDT initrd before DiskIo/FAT scan it.
+-  INF UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
+-  # The XNU loader is part of the firmware volume, not the payload FAT volume.
+-  INF DarwinBootPkg/Driver/DarwinBoot.inf
+-  INF MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoDxe.inf
+-  INF MdeModulePkg/Universal/Disk/PartitionDxe/PartitionDxe.inf
+-  INF FatPkg/EnhancedFatDxe/Fat.inf
+   INF MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishDxe.inf
+ 
+-  INF Binaries/muyu/QcomPkg/Drivers/UFSDxe/UFSDxe.inf
+   INF Binaries/muyu/QcomPkg/Drivers/CmdDbDxe/CmdDbDxe.inf
+   INF Binaries/muyu/QcomPkg/Drivers/PwrUtilsDxe/PwrUtilsDxe.inf
+   INF Binaries/muyu/QcomPkg/Drivers/RpmhDxe/RpmhDxe.inf
+@@ -71,7 +63,6 @@
+ !endif
+   INF Binaries/muyu/QcomPkg/Drivers/GpiDxe/GpiDxe.inf
+   INF Binaries/muyu/QcomPkg/Drivers/SPIDxe/SPIDxe.inf
+-  INF Binaries/muyu/QcomPkg/Drivers/SdccDxe/SdccDxe.inf
+   INF Binaries/muyu/QcomPkg/Drivers/FeatureEnablerDxe/FeatureEnablerDxe.inf
+ 
+ !if $(USE_CUSTOM_DISPLAY_DRIVER) == 1
+@@ -95,9 +86,7 @@
+ 
+   INF MdeModulePkg/Bus/Usb/UsbBusDxe/UsbBusDxe.inf
+   INF MdeModulePkg/Bus/Usb/UsbKbDxe/UsbKbDxe.inf
+-  INF MdeModulePkg/Bus/Usb/UsbMassStorageDxe/UsbMassStorageDxe.inf
+ 
+-  INF Binaries/muyu/QcomPkg/Drivers/UsbMsdDxe/UsbMsdDxe.inf
+   INF Binaries/muyu/QcomPkg/Drivers/UsbDeviceDxe/UsbDeviceDxe.inf
+   INF Binaries/muyu/QcomPkg/Drivers/UsbConfigDxe/UsbConfigDxe.inf
+   INF Binaries/muyu/QcomPkg/Drivers/UsbInitDxe/UsbInitDxe.inf
+diff --git a/Platforms/Xiaomi/muyuPkg/muyu.fdf b/Platforms/Xiaomi/muyuPkg/muyu.fdf
+index 0d79f3c..fc33893 100644
+--- a/Platforms/Xiaomi/muyuPkg/muyu.fdf
++++ b/Platforms/Xiaomi/muyuPkg/muyu.fdf
+@@ -100,9 +100,6 @@ READ_LOCK_STATUS   = TRUE
+   INF muyuPkg/OneCryptoBin/OneCryptoBinDxe.inf
+   INF muyuPkg/OneCryptoLoaders/OneCryptoLoaderDxe.inf
+ 
+-  # UniXNU boot menu and firmware boot-option registrar
+-  INF UniXNUPkg/Application/UniXNU/UniXNU.inf
+-  INF UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf
+ 
+ 
+   # IORT DT
+@@ -115,7 +112,7 @@ READ_LOCK_STATUS   = TRUE
+   #  SECTION UI = "DeviceTreeBlob"
+   #}
+ 
+-  !include QcomPkg/Extra.fdf.inc
++  !include SiliciumPkg/Extra.fdf.inc
+ 
+ [FV.FVMAIN_COMPACT]
+ FvAlignment        = 8
+diff --git a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
+index fdf407b..e664efc 100644
+--- a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
++++ b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
+@@ -45,7 +45,7 @@ PlatformBootManagerBeforeConsole ()
+   EfiBootManagerDispatchDeferredImages ();
+ 
+   // Register Boot Options
+-  MsBootOptionsLibRegisterDefaultBootOptions ();
++  // No boot option registration in the display probe.
+ 
+   // Register Console Variables
+   EfiBootManagerUpdateConsoleVariable (ConIn,  (EFI_DEVICE_PATH_PROTOCOL *)&KeypadDevicePath,  NULL);
+@@ -123,8 +123,20 @@ PlatformBootManagerAfterConsole ()
+     YPos = ScreenHeight * 48 / 50;
+   }
+ 
+-  // Execute Secondary After Console
+-  DeviceBootManagerAfterConsole ();
++  // End the probe here, before secondary storage initialization or boot selection.
++  gST->ConOut->ClearScreen (gST->ConOut);
++  Print (L"MUYU UEFI P01  BDS AfterConsole\r\n");
++  if ((GopProtocol != NULL) && (GopProtocol->Mode != NULL) &&
++      (GopProtocol->Mode->Info != NULL)) {
++    Print (L"GOP %u x %u\r\n", GopProtocol->Mode->Info->HorizontalResolution,
++           GopProtocol->Mode->Info->VerticalResolution);
++  }
++  Print (L"Cold reset in 30 seconds\r\n");
++  gBS->Stall (30000000);
++  gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
++  for (;;) {
++    gBS->Stall (1000000);
++  }
+ }
+ 
+ VOID
