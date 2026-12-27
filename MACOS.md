@@ -238,3 +238,11 @@ UUID 与 profile 的 macOS 系统卷一致（照片中首位字符不清晰）�
 用户重启后，13:26:27 确认 adb 已恢复，槽位 a，系统启动完成，数据分区仍有原数据。
 
 下一步需要根文件系统。当前 Android 没有 unixnu 分区，可选 USB 外接盘（不改平板分区）或重新划分 userdata（有数据风险，需要用户另行授权）。
+
+## 内置存储双系统准备（2026-12-27，尚未改分区）
+
+用户选择内置存储，`unixnu` 定为 96 GiB。经用户同意，14:01:33 UTC 将第三方 TWRP 3.7.1_16-0-muyu（SHA-256 f2f6ca5ecc64f8fa34d96615103d473ce2351eb38e62dcde71992d42d16784ef）写入 recovery_a，覆盖官方 recovery。恢复时刷回 OS4.0.4.0.XOYCNXM 包内的 recovery.img（SHA-256 50db4514cd50cb4b8cc2b9c99aa76709ac20c0acc61266785eb6088cd3bb67f8）。TWRP 可启动，并能解密挂载 Android 17 的 /data。
+
+只读检查：sda 逻辑扇区 4096 字节，共 61949952 个。GPT 的 32 个条目全部占用，主备表校验通过，userdata 为 LBA 2961408..61949946。官方 `scripts/dual_sys` 在条目全满时会停止，先应用 `patches/dual_sys/gpt-entry-growth.patch`（来自 unixnu-fuxi，在预留的 16 KiB 内把条目数扩到 128）。设备上的 `plan --size-gib 96` 已通过：userdata 缩至 LBA 36783871（129.02 GiB），unixnu 为 36783872..61949695，其余 31 个分区不变。plan 不写存储，执行后主 GPT 与备份逐字节一致。
+
+改分区前须先确认 macOS 内核可读 UFS，并备好已校验的系统镜像，再由用户单独授权。NativeUfs 的 probe=9 只发读命令。board.toml 中称它会写 vendor_boot_a 的注释已过时。
