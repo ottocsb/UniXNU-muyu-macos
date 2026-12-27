@@ -1,0 +1,69 @@
+P07: load the Data seed and hand it to DarwinBoot. Applies after muyu-macos-p06.patch.
+
+diff --git a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
+--- a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
++++ b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
+@@ -111,7 +111,10 @@
+   EFI_HANDLE                  *Handles = NULL;
+   UINTN                       Count    = 0;
+   EFI_BLOCK_IO_PROTOCOL       *BlockIo = NULL;
+-  VOID                        *Fs      = NULL;
++  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs  = NULL;
++  EFI_FILE_PROTOCOL           *Root    = NULL;
++  EFI_FILE_PROTOCOL           *File    = NULL;
++  UINT64                      Size     = 0;
+   UNIXNU_LOADER_PROTOCOL      *Loader  = NULL;
+   UNIXNU_LOADER_BOOT_REQUEST  Request  = { 0 };
+ 
+@@ -125,7 +128,7 @@
+   Print (L"Ramdisk %lu MiB\r\n", RShiftU64 (MultU64x32 (BlockIo->Media->LastBlock + 1, BlockIo->Media->BlockSize), 20));
+ 
+   gBS->ConnectController (Handles[0], NULL, NULL, TRUE);
+-  Status = gBS->HandleProtocol (Handles[0], &gEfiSimpleFileSystemProtocolGuid, &Fs);
++  Status = gBS->HandleProtocol (Handles[0], &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
+   Print (L"FAT volume %r\r\n", Status);
+   if (EFI_ERROR (Status)) { return Status; }
+ 
+@@ -134,6 +137,24 @@
+   Request.Volume     = Handles[0];
+   Request.KernelPath = L"\\EFI\\UniXNU\\Payloads\\kernel.macho";
+   Request.BootArgs   = KERNEL_ARGS;
++
++  // DarwinBoot copies the Data seed into the kernel window.
++  Status = Fs->OpenVolume (Fs, &Root);
++  if (EFI_ERROR (Status)) { return Status; }
++  Status = Root->Open (Root, &File, L"\\EFI\\UniXNU\\Payloads\\scratch-data.img", EFI_FILE_MODE_READ, 0);
++  if (!EFI_ERROR (Status)) { Status = File->SetPosition (File, MAX_UINT64); }
++  if (!EFI_ERROR (Status)) { Status = File->GetPosition (File, &Size); }
++  if (!EFI_ERROR (Status) && ((Size == 0) || (Size > SIZE_256MB))) { Status = EFI_BAD_BUFFER_SIZE; }
++  if (!EFI_ERROR (Status)) { Status = File->SetPosition (File, 0); }
++  if (!EFI_ERROR (Status)) {
++    Request.RamdiskSize = (UINTN)Size;
++    Request.Ramdisk     = AllocatePool (Request.RamdiskSize);
++    Status = (Request.Ramdisk == NULL) ? EFI_OUT_OF_RESOURCES : File->Read (File, &Request.RamdiskSize, Request.Ramdisk);
++    if (!EFI_ERROR (Status) && (Request.RamdiskSize != Size)) { Status = EFI_DEVICE_ERROR; }
++  }
++  Print (L"Data seed %lu bytes %r\r\n", Size, Status);
++  if (EFI_ERROR (Status)) { return Status; }
++
+   Print (L"Loading XNU\r\n");
+   return Loader->Boot (Loader, &Request);
+ }
+@@ -168,7 +189,7 @@
+ 
+   // End the probe here, before secondary storage initialization or boot selection.
+   gST->ConOut->ClearScreen (gST->ConOut);
+-  Print (L"MUYU UEFI P06  BDS AfterConsole\r\n");
++  Print (L"MUYU UEFI P07  BDS AfterConsole\r\n");
+   if ((GopProtocol != NULL) && (GopProtocol->Mode != NULL) &&
+       (GopProtocol->Mode->Info != NULL)) {
+     EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *Mode = GopProtocol->Mode;
+@@ -212,7 +233,7 @@
+     Print (L"Largest descriptor %lx bytes %lx (hex)\r\n", Base, EFI_PAGES_TO_SIZE (Pages));
+   }
+   Status = StartKernel ();
+-  Print (L"P06 stopped: %r\r\n", Status);
++  Print (L"P07 stopped: %r\r\n", Status);
+   Print (L"Cold reset in 30 seconds\r\n");
+   gBS->Stall (30000000);
+   gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);

@@ -17,7 +17,8 @@ REVIEWED = {
     "6de6c012264defcfd3fa7e770c439bbf401c6371140c86ae11ee070be10ed62e": "P04",  # P05: P04 firmware, fixed kernel
     "8c558529d8244072e9147643dd0e454838f41dbf63ee560c86f7ccf19774c619": "P06",
     "acaf8d263eceb1bf22fd33047bf55f5d92b282f6a39580277876af9ee58a66e6": "P06",  # P06 with the full DRAM range in the device tree
-    "f112d72166d5a465005bf25edc4fd27e6174d30a4d392a00297f93f78ddacf3a": "P06",  # P07: P06 firmware, 16 KiB root kernel and the Data seed
+    "f112d72166d5a465005bf25edc4fd27e6174d30a4d392a00297f93f78ddacf3a": "P06",  # P07 first try: refused by DarwinBoot, the firmware did not load the Data seed
+    "0997c2740ab6c0e6e182a2054d0e1bc0478c2634695b399146ad72b901a20eb4": "P07",
 }
 STOCK_DTB3 = "754785b2757a57674cf939609b693a23097d3a66adad102c7027321b429e9610"
 
@@ -60,6 +61,8 @@ def check(image, payload_json):
     # The kernel sealing step vets the payload's arguments, so the firmware must pass the same ones.
     if (payload_json["kernel_args"] + "\0").encode("utf-16le") not in expanded:
         raise ValueError("firmware and payload kernel arguments differ")
+    if payload_json.get("data_ramdisk_sha256") and "scratch-data.img\0".encode("utf-16le") not in expanded:
+        raise ValueError("the payload has a Data seed but the firmware does not load it")
 
     packed = image[start:start + rd_size]
     magic, size, chunk, count = struct.unpack_from("<8sQII", packed)

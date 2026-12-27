@@ -286,7 +286,7 @@ manifest status=1 windows=0 @NativeUfs.cpp:3080
 
 userdata 边界与 Android 读出的 GPT 一致，主 GPT 的头和条目 CRC 均通过驱动校验。这证明 macOS 内核能经正式初始化路径读取内置 UFS。首块没有可识别的文件系统标志，推测是 Android 元数据加密后的密文，未另行核对。尚未测试中断方式的大量读取，也未测试写入。
 
-## P07 根启动内核的只读检查（离线通过，未上机）
+## P07 根启动内核的只读检查（首次被启动器拒绝，修正版未上机）
 
 `muyu-macos-root_defconfig` 在 P06 基础上改用 16 KiB 页，并启用签名根、Cryptex 和数据卷挂载。UniXNU 文档默认 16 KiB，sheng 的 macOS 也用它；A720、A520 和 X4 都支持，但在本机上尚未实测。先上机做只读检查，再改分区。
 
@@ -300,3 +300,11 @@ userdata 边界与 Android 读出的 GPT 一致，主 GPT 的头和条目 CRC �
 离线结果：1090 条编译记录，91 项预链接，PAC 0 处不匹配，ParseKernel 成功，ramdisk 与载荷一致，签名头和种子回读一致，设备树除随机种子外只多了 `PackedRAMDisk`。镜像 55607296 字节，SHA-256 为 f112d72166d5a465005bf25edc4fd27e6174d30a4d392a00297f93f78ddacf3a。
 
 上机通过标准与 P06 相同：`NATIVE_UFS root check` 和 `userdata first=2d3000 last=3b147fa`。它不检查根镜像内容、系统挂载和写入。
+
+### P07 首次实机结果（2026-12-27 UTC）
+
+15:34:38 执行一次 `fastboot boot`，两步均为 OKAY。屏幕停在 `DARWINBOOT: boot refused: Compromised Data; firmware retained`，30 秒后自动重启。15:36:40 确认 Android 启动完成，槽位 a，/data 已挂载。XNU 没有运行，16 KiB 页、签名和 UFS 都未测到。
+
+设备树声明了 `PackedRAMDisk`，但 BDS 直接调用启动器时没有传入数据卷，DarwinBoot 因此拒绝。P06 没有数据卷，所以没有暴露。`patches/uefi/muyu-macos-p07.patch` 让固件读取 `scratch-data.img` 并传给启动器，屏幕新增一行 `Data seed … bytes`，标记改为 `MUYU UEFI P07`。镜像检查器新增一项：载荷带数据卷时，固件必须引用该文件；首次的镜像会被它拒绝。
+
+修正版载荷与首次相同，只换固件。镜像 55607296 字节，SHA-256 为 0997c2740ab6c0e6e182a2054d0e1bc0478c2634695b399146ad72b901a20eb4，离线检查通过，尚未上机。
