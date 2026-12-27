@@ -1,0 +1,22 @@
+diff --git a/ArmCpu.cpp b/ArmCpu.cpp
+index 943bcbf..b8d0689 100644
+--- a/ArmCpu.cpp
++++ b/ArmCpu.cpp
+@@ -725,7 +725,7 @@ bool ArmCpu::start (IOService *provider)
+     // Platform sleep: the hook goes in only with the switch on and a PSCI conduit to turn cores off; otherwise ml_arm_sleep keeps its
+     // own path and the system keeps its sleep-disabled default.
+     unsigned sleep = 0;
+-    PE_parse_boot_argn ("platform-sleep", &sleep, sizeof (sleep));
++    // No platform sleep hook is linked in the muyu macOS console kernel.
+     unsigned wakeAfter = 0;
+     PE_parse_boot_argn ("platform-sleep-wake-after", &wakeAfter, sizeof (wakeAfter));
+     gSleepWakeAfterS = wakeAfter;
+@@ -744,7 +744,7 @@ bool ArmCpu::start (IOService *provider)
+       }
+     }
+     unsigned psciIdle = 0;
+-    PE_parse_boot_argn ("armcpu-psci-idle", &psciIdle, sizeof (psciIdle));
++    // Keep PSCI idle off until the matching XNU and display hooks are linked.
+     if (psciIdle > ARMCPU_PSCI_MODE_MAX) { psciIdle = ARMCPU_PSCI_MODE_MAX; }
+     if (psciIdle != 0 && &arm64_platform_idle_enter_hook && &arm64_platform_idle_resume_hook &&
+         !skipGic && psciConduit (&gPsciIdleHvc)) {

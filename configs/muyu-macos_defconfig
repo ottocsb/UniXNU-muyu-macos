@@ -1,9 +1,7 @@
 CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y
 # CONFIG_XNU_NATIVE_ARCH_TIMER is not set
 # CONFIG_XNU_BUILD_ARCHIVES is not set
-# Bootstrap pass: build the base 4 KiB XNU and a prelinked candidate with
-# no device archives. This produces the compile records and the original-class
-# candidate the device archives are built against.
+# Build only the native 4 KiB reference kernel.
 CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"
 # CONFIG_XNU_SOURCE_CORECRYPTO14 is not set
 # CONFIG_XNU_SOURCE_PTHREAD is not set

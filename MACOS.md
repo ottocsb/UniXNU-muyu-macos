@@ -4,7 +4,7 @@
 
 ## WSL Ubuntu 24.04
 
-使用同级 UniXNU 提交 e839161d2405ef2fcb4bea26ba72e6203aabc1bf。所有仓库、缓存和输出均放在 WSL 原生文件系统。新检出时先设置以下环境，避免 Windows 的自动换行转换影响补丁与可执行脚本。已有缓存先检查本地更改和 git ls-files --eol，脚本不会重置工作树。
+使用同级 UniXNU 本地 macos 分支 c83ed08ef27dcd1bacd1136e8373d34e8512ca20，基于提交 e839161d2405ef2fcb4bea26ba72e6203aabc1bf。所有仓库、缓存和输出均放在 WSL 原生文件系统。新检出时先设置以下环境，避免 Windows 的自动换行转换影响补丁与可执行脚本。已有缓存先检查本地更改和 git ls-files --eol，脚本不会重置工作树。
 
 ```bash
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=false
@@ -45,7 +45,7 @@ Windows ADB 只读复核 muyu、SM8635、OS4.0.4.0.XOYCNXM、槽位 A，未见 u
 
 ## 原生链接结果
 
-WSL 已实际完成 182 个补丁的构建，启用 CONFIG_XNU_KERNEL_CHAINED_FIXUPS。arm64e MH_EXECUTE 含 LC_SEGMENT_SPLIT_INFO 和 LC_DYLD_CHAINED_FIXUPS，llvm-nm -u 无未定义符号。本次 native.macho SHA-256 为 279566e247f9e066c2782030d1f5164264177082991398ad0f809ab35b40a0d8。构建时间和路径可能改变下一次摘要。
+WSL 已实际完成 182 个补丁的构建，启用 CONFIG_XNU_KERNEL_CHAINED_FIXUPS。arm64e MH_EXECUTE 含 LC_SEGMENT_SPLIT_INFO 和 LC_DYLD_CHAINED_FIXUPS，llvm-nm -u 无未定义符号。旧增量目录的 1002 条记录仍为 iOS 17，已归档并在新目录重建。1090 条编译记录均为 arm64e iOS 27。本次最小 kernel.macho 共 23763040 字节，SHA-256 为 dc04018702355b9668f1e3e0718bcf361116b8122256769b5ed8cb5c21a929c0。构建时间和路径可能改变下一次摘要。
 
 首次链接发现 Linux 的 libcc_kext 固定为 arm64 iOS 17，现按 profile 生成并按目标更新缓存。reference-only.patch 只随 macOS 参考配置应用，移除缺失的退出跟踪钩子和 owner root 认证失败后的重试，未提供 GPU addon 时拒绝该路径。预链接通过栈符号和重定位检查后停在缺少源码 corecrypto 的 __fips_hmacs。不能把裸内核作为可启动的内核集合。
 
@@ -77,3 +77,37 @@ python3 scripts/check-muyu-p01.py "$STOCK/muyu-p01.img"
 本次镜像 2920448 字节，SHA-256 为 8592589968f447ca3403442d314cfa4212bf792c0e8d8903373deb6d34437b39。检查器只接受本次已检查的构建。新构建摘要如有变化须重新审查。解压 FVMAIN 共 95 个文件，未发现检查器列出的 12 个存储及加载模块。变量使用 PcdEmuVariableNvModeEnable。BDS 在调用次级存储初始化前打印 MUYU UEFI P01、AfterConsole 与 GOP 尺寸，等待 30 秒后请求冷复位。不能据此证明闭源高通 DXE 绝无写盘行为，也不能保证能到达该回调。
 
 恢复预案为只做 RAM 测试，事前确认同一设备、版本、槽位、电量与现场录像。卡死时长按电源键强制重启，必要时电源加音量下回到 fastboot 并停止。正常返回后用 ADB 核对 Android 和槽位。不切槽、不刷写、不清数据、不锁引导加载器。屏幕录像才是 P01 启动证据。
+
+## 平台内核与 26C5035r 预链接
+
+平台配置使用官方 ArmDTPlatform、ArmCpu、内核 pthread 与源码 corecrypto。保持 UFS、GPU、显示归档和 RAM 块设备关闭。Linux ld64 在内核链接时要求解析 ArmCpu 的七个可选弱引用。此配置没有平台睡眠、PSCI 深度空闲和显示状态提供者，因此只在独立 ArmCpu 副本上关闭这两个可选入口。保留 GIC 和架构定时器。未验证实机中断、SMP 或休眠。
+
+框架指定 --os 时总是按 package.defconfig 选择配置。为保留默认最小构建，在独立本地副本应用平台映射，输出目录为 muyu-macos-platform。下列命令在设备仓库执行，首次使用空的工作目录，重跑时可跳过已完成的 clone 与 apply。
+
+```bash
+set -eu
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=false
+work="$PWD/../tools"
+mkdir -p "$work"
+git clone --no-hardlinks . "$work/platform"
+git clone --no-hardlinks ../UniXNU/drivers/ArmCpu "$work/ArmCpu"
+git -C "$work/ArmCpu" checkout --detach 3c8744fc103254033712706f8c45d31d4e386a72
+git -C "$work/ArmCpu" apply "$PWD/patches/linux/armcpu-console.patch"
+git -C "$work/platform" apply "$PWD/patches/linux/platform-board.patch"
+args=(-D "$work/platform" --os macos-27 --local-module "driver:ArmCpu=$work/ArmCpu")
+python3 ../UniXNU/unixnu defconfig muyu-macos-platform_defconfig "${args[@]}"
+python3 ../UniXNU/unixnu kernel "${args[@]}" --skip-prelink -j18
+out=../UniXNU/out/muyu/macos-27.3-26C5035r/muyu-macos-platform
+cp "$out/kernel/kernel.macho" "$out/kernel/native.macho"
+python3 ../UniXNU/unixnu prelink "${args[@]}" --kernelcache "$PWD/../UniXNU/out/ipsw/26C5035r/kernelcache.decompressed"
+python3 scripts/check-muyu-kernel.py "$out"
+```
+
+本次平台版 1090 条编译记录均为 arm64e iOS 27 内核 ABI，目标宏为 XNU_TARGET_OS_OSX。ArmCpu 和 ArmDTPlatform 通过 -Werror 构建和对象审计。两轮 corecrypto 各 529 个 C 文件零编译失败，未在实机运行自检。首次 bootstrap 只生成记录，尚未接入归档时缺少 _corecrypto_kext_start，后续正式链接已解析。
+
+| 平台版产物 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| native.macho | 24213912 | 87d9efb40143ddb6ca262ef9937c38771038d78a03b1c44aedb1eecc7bf663df |
+| kernel.macho | 142082048 | 32ebe8a20c0dbc73ce25b4aac07b8cfc8545dc666a16fca369998180e0958899 |
+
+MH_FILESET 闭包包含 91 项，4 KiB，缺失引用和桩函数均为 0。名称匹配阶段有 139 个未配对目标，另有 7 个 personality 被剔除。kernel.json 的 mapping_complete=true、loadable=false、runtime_qualified=false。保留为离线候选，未打入 P01。不要将本机绝对路径、IPSW、固件、构建输出或设备标识提交到 Git。

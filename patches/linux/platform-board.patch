@@ -1,0 +1,25 @@
+diff --git a/board.toml b/board.toml
+index 5e91dd6..e99e1c4 100644
+--- a/board.toml
++++ b/board.toml
+@@ -826,7 +826,7 @@ source = "device:dts/muyu.dts"
+ 
+ # Experimental console only. Inherit macOS prelink, root UUIDs and volume list.
+ [package.defconfig]
+-"macos-27.3-26C5035r" = "muyu-macos_defconfig"
++"macos-27.3-26C5035r" = "muyu-macos-platform_defconfig"
+ 
+ [os_overrides."macos-27.3-26C5035r"]
+ remove = ["kernel.embedded_components", "gpu", "video", "bootimg"]
+@@ -836,9 +836,9 @@ include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "GopFramebuffe
+ 
+ [os_overrides."macos-27.3-26C5035r".kernel]
+ # First pass builds the reference kernel without iPadOS driver archives.
+-archives = []
++archives = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "build-libpthread-kernel.py", "component:ArmDTPlatform", "component:ArmCpu"]
+ patch_series = ["arch:patches/xnu/series", "soc:patches/xnu-12377/series", "os:patches/xnu/series", "device:patches/xnu-27/series-macos"]
+-defconfig = "muyu-macos_defconfig"
++defconfig = "muyu-macos-platform_defconfig"
+ config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
+ 
+ [os_overrides."macos-27.3-26C5035r".payload]

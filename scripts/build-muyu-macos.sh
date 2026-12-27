@@ -18,4 +18,5 @@ C
     python3 ../UniXNU/unixnu tree "${args[@]}"
     python3 scripts/check-muyu-macos.py --patches
     python3 ../UniXNU/unixnu kernel "${args[@]}" --skip-prelink -j "${JOBS:-8}"
+    python3 scripts/check-muyu-kernel.py "$log/.."
 } 2>&1 | tee "$log/muyu-native-$(date +%Y%m%d-%H%M%S).log"
