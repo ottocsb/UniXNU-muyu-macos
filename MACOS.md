@@ -245,4 +245,20 @@ UUID 与 profile 的 macOS 系统卷一致（照片中首位字符不清晰）�
 
 只读检查：sda 逻辑扇区 4096 字节，共 61949952 个。GPT 的 32 个条目全部占用，主备表校验通过，userdata 为 LBA 2961408..61949946。官方 `scripts/dual_sys` 在条目全满时会停止，先应用 `patches/dual_sys/gpt-entry-growth.patch`（来自 unixnu-fuxi，在预留的 16 KiB 内把条目数扩到 128）。设备上的 `plan --size-gib 96` 已通过：userdata 缩至 LBA 36783871（129.02 GiB），unixnu 为 36783872..61949695，其余 31 个分区不变。plan 不写存储，执行后主 GPT 与备份逐字节一致。
 
-改分区前须先确认 macOS 内核可读 UFS，并备好已校验的系统镜像，再由用户单独授权。NativeUfs 的 probe=9 只发读命令。board.toml 中称它会写 vendor_boot_a 的注释已过时。
+改分区前须先确认 macOS 内核可读 UFS，并备好已校验的系统镜像，再由用户单独授权。board.toml 中称 probe=9 会写 vendor_boot_a 的注释已过时。
+
+## P06 只读检查 UFS（镜像已离线检查，尚未上机）
+
+内核首次加入 UFS 驱动：先加载原版 IOStorageFamily 和 APFS，再启动源码编译的 NativeUfs。配置为 `muyu-macos-storage_defconfig`，步骤与 P04 相同，但用它替换 `muyu-macos-platform_defconfig`，两处 `muyu-macos-platform` 输出目录也相应改名。固件在 P04 补丁后以 `git apply --ignore-space-change` 应用 `patches/uefi/muyu-macos-p06.patch`，屏幕标记为 `MUYU UEFI P06`。
+
+`scripts/policies/macos-27.3-26C5035r/` 是三个系统镜像的签名头和公钥，由 UniXNU 的 make-root-policies.py 生成，共逐块验证 4263936 块。私钥和哈希表只保存在本地。
+
+归档脚本要求存在若干诊断源文件。macOS 通过 `--device kits/muyu/macos` 使用 `package/macos/package/` 中的空文件，存储路径不引用它们，因此本镜像也不含 UFS 日志写入器。iPadOS 仍用原文件。NativeUfs 新增 `native_ufs_store_readv`，因为内核链接不允许 RamBlock 的弱引用悬空。
+
+Ubuntu 的 LLVM 18 `llvm-objcopy` 不支持 Mach-O 的 `--globalize-symbol`，需把 LLVM 24 源码树编译的 `llvm-objcopy` 放在 PATH 前面。
+
+启动参数用 `native-ufs-probe=10`。它走正式根启动的初始化路径，使用内核自己分配的 DMA 缓冲区，校验主 GPT 的两个 CRC，读 userdata 首块，然后主动 panic 显示结果。源码审查只见 NOP、查询读取、TEST UNIT READY、START STOP UNIT（ACTIVE）和 READ(10)，没有写命令。没有选用 probe=9，因为它会清零并占用固件遗留的 16 KiB 内存，而内核可能也在使用这些页。
+
+离线结果：1090 条编译记录，91 项预链接，check-pac-pairs.py 0 处不匹配，ParseKernel 返回成功，ramdisk 解压后与载荷一致，固件只有 BdsDxe 和 PcdDxe 两个模块与 P05 不同。镜像 42692608 字节，SHA-256 为 8c558529d8244072e9147643dd0e454838f41dbf63ee560c86f7ccf19774c619。
+
+上机通过标准：屏幕出现 `NATIVE_UFS root check`，且 `userdata first=2d3000 last=3b147fa`，与 Android 读出的 GPT 一致。未刷根镜像时 `manifest status=1 windows=0` 属正常。
