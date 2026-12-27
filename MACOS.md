@@ -285,3 +285,18 @@ manifest status=1 windows=0 @NativeUfs.cpp:3080
 ```
 
 userdata 边界与 Android 读出的 GPT 一致，主 GPT 的头和条目 CRC 均通过驱动校验。这证明 macOS 内核能经正式初始化路径读取内置 UFS。首块没有可识别的文件系统标志，推测是 Android 元数据加密后的密文，未另行核对。尚未测试中断方式的大量读取，也未测试写入。
+
+## P07 根启动内核的只读检查（离线通过，未上机）
+
+`muyu-macos-root_defconfig` 在 P06 基础上改用 16 KiB 页，并启用签名根、Cryptex 和数据卷挂载。UniXNU 文档默认 16 KiB，sheng 的 macOS 也用它；A720、A520 和 X4 都支持，但在本机上尚未实测。先上机做只读检查，再改分区。
+
+- `package/macos/package/SourceRootPolicies.cpp` 去掉了 iPadOS 专用的固定摘要，仍验证每个窗口的 RSA 签名。验证在 UFS 启动之前进行，失败会以 `root policy handoff or authentication failed` 停下。
+- `patches/linux/no-exit-trace.patch` 只去掉 exit-trace，取代 `reference-only.patch`。
+- 根镜像用 `unixnu userdata` 生成，`--object OS.vroot=…/hashes.bin`（SystemOS、App 同理）。对象必须是纯哈希表，驱动按“块数 × 32”核对大小；用 `manifest.bin` 会被拒绝。工具最后打印的 `fastboot flash userdata` 会覆盖 Android，**不要执行**，镜像只能写入 `unixnu` 分区。
+- 数据卷种子在 Mac 上生成，含账户凭证，不提交。载荷需要 `--data-ramdisk FILE`，且 `packed_data_ramdisk = true`，否则设备树会把压缩格式当成普通内存盘。
+
+启动参数和固件与 P06 逐字节相同，屏幕标记仍是 `MUYU UEFI P06`，也没有 `data-persist`，因此不打开数据写入窗口。
+
+离线结果：1090 条编译记录，91 项预链接，PAC 0 处不匹配，ParseKernel 成功，ramdisk 与载荷一致，签名头和种子回读一致，设备树除随机种子外只多了 `PackedRAMDisk`。镜像 55607296 字节，SHA-256 为 f112d72166d5a465005bf25edc4fd27e6174d30a4d392a00297f93f78ddacf3a。
+
+上机通过标准与 P06 相同：`NATIVE_UFS root check` 和 `userdata first=2d3000 last=3b147fa`。它不检查根镜像内容、系统挂载和写入。

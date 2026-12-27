@@ -1,4 +1,4 @@
-"""Inspect the offline P03, P04 or P05 image (Android v0, UEFI + XNU ramdisk). No device access."""
+"""Inspect an offline P03..P07 image (Android v0, UEFI + XNU ramdisk). No device access."""
 import hashlib
 from pathlib import Path
 import runpy
@@ -17,6 +17,7 @@ REVIEWED = {
     "6de6c012264defcfd3fa7e770c439bbf401c6371140c86ae11ee070be10ed62e": "P04",  # P05: P04 firmware, fixed kernel
     "8c558529d8244072e9147643dd0e454838f41dbf63ee560c86f7ccf19774c619": "P06",
     "acaf8d263eceb1bf22fd33047bf55f5d92b282f6a39580277876af9ee58a66e6": "P06",  # P06 with the full DRAM range in the device tree
+    "f112d72166d5a465005bf25edc4fd27e6174d30a4d392a00297f93f78ddacf3a": "P06",  # P07: P06 firmware, 16 KiB root kernel and the Data seed
 }
 STOCK_DTB3 = "754785b2757a57674cf939609b693a23097d3a66adad102c7027321b429e9610"
 

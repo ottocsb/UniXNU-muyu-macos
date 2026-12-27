@@ -26,7 +26,7 @@ require(count, "no compile records")
 record = json.loads((work / "kernel/kernel.json").read_text())
 fileset = record["format"] == "MH_FILESET"
 if fileset:
-    require(record["page_size"] == 4096 and record["mapping_complete"], "incomplete mapping")
+    require(record["page_size"] in (4096, 16384) and record["mapping_complete"], "incomplete mapping")
     require(not record["missing"] and not record["stubbed"], "unresolved closure")
     require(not record["allow_missing"], "unexpected allow-missing")
     require(record["inputs"]["kernelcache_sha256"] == "d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9",
