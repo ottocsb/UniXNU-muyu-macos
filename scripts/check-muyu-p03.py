@@ -16,6 +16,7 @@ REVIEWED = {
     "c2fcf9d0e80aa68c74958931d0ea9397ad69a960255b45e08ef76c7bfa17f19a": "P04",
     "6de6c012264defcfd3fa7e770c439bbf401c6371140c86ae11ee070be10ed62e": "P04",  # P05: P04 firmware, fixed kernel
     "8c558529d8244072e9147643dd0e454838f41dbf63ee560c86f7ccf19774c619": "P06",
+    "acaf8d263eceb1bf22fd33047bf55f5d92b282f6a39580277876af9ee58a66e6": "P06",  # P06 with the full DRAM range in the device tree
 }
 STOCK_DTB3 = "754785b2757a57674cf939609b693a23097d3a66adad102c7027321b429e9610"
 

@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// macOS runs from the upper DRAM bank. XNU treats an address outside this range as device memory.
+// Linux memory blocks show the banks 0x80000000..0x100000000 and 0x880000000..0xb00000000 (12 GB model).
+/include/ "muyu.dts"
+
+/ {
+    memory@80000000 {
+        reg = <0x0 0x80000000 0xa 0x80000000>;
+    };
+};

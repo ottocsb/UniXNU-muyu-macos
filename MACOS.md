@@ -247,7 +247,7 @@ UUID 与 profile 的 macOS 系统卷一致（照片中首位字符不清晰）�
 
 改分区前须先确认 macOS 内核可读 UFS，并备好已校验的系统镜像，再由用户单独授权。board.toml 中称 probe=9 会写 vendor_boot_a 的注释已过时。
 
-## P06 只读检查 UFS（镜像已离线检查，尚未上机）
+## P06 只读检查 UFS（首次上机失败，修正版尚未上机）
 
 内核首次加入 UFS 驱动：先加载原版 IOStorageFamily 和 APFS，再启动源码编译的 NativeUfs。配置为 `muyu-macos-storage_defconfig`，步骤与 P04 相同，但用它替换 `muyu-macos-platform_defconfig`，两处 `muyu-macos-platform` 输出目录也相应改名。固件在 P04 补丁后以 `git apply --ignore-space-change` 应用 `patches/uefi/muyu-macos-p06.patch`，屏幕标记为 `MUYU UEFI P06`。
 
@@ -262,3 +262,13 @@ Ubuntu 的 LLVM 18 `llvm-objcopy` 不支持 Mach-O 的 `--globalize-symbol`，�
 离线结果：1090 条编译记录，91 项预链接，check-pac-pairs.py 0 处不匹配，ParseKernel 返回成功，ramdisk 解压后与载荷一致，固件只有 BdsDxe 和 PcdDxe 两个模块与 P05 不同。镜像 42692608 字节，SHA-256 为 8c558529d8244072e9147643dd0e454838f41dbf63ee560c86f7ccf19774c619。
 
 上机通过标准：屏幕出现 `NATIVE_UFS root check`，且 `userdata first=2d3000 last=3b147fa`，与 Android 读出的 GPT 一致。未刷根镜像时 `manifest status=1 windows=0` 属正常。
+
+### P06 首次实机结果（2026-12-27 UTC）
+
+15:08:08 执行一次 `fastboot boot`，两步均为 OKAY。内核启动到 UFS 初始化后 panic：`Unaligned kernel data abort`，esr 0x96000061，far 0xfffffff474060040。没有读到分区表。15:13:21 确认 Android 启动完成，槽位 a，/data 已挂载。
+
+PC 位于 `bzero` 的 `dc zva`，由 NativeUfs 的 `hostContiguous` 调用，正在清零请求队列用的写合并页。该页物理地址为 0x8d27db000，而设备树只声明了 0x80000000 起的 2 GiB。XNU 把范围外的地址当作设备内存，设备内存不允许 `dc zva`。
+
+Linux 内存块编号为 16..31 和 272..351（每块 128 MiB），即 DRAM 位于 0x80000000..0x100000000 和 0x880000000..0xb00000000，上限与 P02 读到的 UEFI 描述符一致。macOS 改用 `dts/muyu-macos.dts`，把范围长度设为 0xa80000000，iPadOS 仍用 `dts/muyu.dts`。8 GB 机型的布局未核实。
+
+修正版只重做载荷。内核和固件逐字节不变，设备树除随机种子外仅 `dram-size` 不同。镜像 SHA-256 为 acaf8d263eceb1bf22fd33047bf55f5d92b282f6a39580277876af9ee58a66e6，检查器、ParseKernel 和 ramdisk 回读均通过。
