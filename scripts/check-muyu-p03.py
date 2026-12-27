@@ -1,4 +1,4 @@
-"""Inspect the offline P03 image (Android v0, UEFI + XNU ramdisk). No device access."""
+"""Inspect the offline P03 or P04 image (Android v0, UEFI + XNU ramdisk). No device access."""
 import hashlib
 from pathlib import Path
 import runpy
@@ -11,7 +11,10 @@ p01 = runpy.run_path(str(here / "check-muyu-p01.py"))
 fv = p01["fv"]
 # Needed to read the ramdisk volume. Flash and USB storage drivers stay forbidden.
 allowed = {"DarwinBoot", "UniXNURamDiskDxe", "DiskIoDxe", "Fat"}
-REVIEWED = "0bb8b436da0f78c4f8f085175d1e8282eab0dbe4df12743e11fe72ee9ba2a971"
+REVIEWED = {
+    "0bb8b436da0f78c4f8f085175d1e8282eab0dbe4df12743e11fe72ee9ba2a971": "P03",
+    "c2fcf9d0e80aa68c74958931d0ea9397ad69a960255b45e08ef76c7bfa17f19a": "P04",
+}
 STOCK_DTB3 = "754785b2757a57674cf939609b693a23097d3a66adad102c7027321b429e9610"
 
 
@@ -20,7 +23,8 @@ def pages(size):
 
 
 def check(image, payload_json):
-    if hashlib.sha256(image).hexdigest() != REVIEWED:
+    probe = REVIEWED.get(hashlib.sha256(image).hexdigest())
+    if probe is None:
         raise ValueError("unreviewed image digest")
     f = struct.unpack_from("<10I", image, 8)
     kernel_size, kernel_addr, rd_size, rd_addr, second, _, tags, page, version, _ = f
@@ -47,9 +51,9 @@ def check(image, payload_json):
     for name, guid in p01["blocked"].items():
         if guids.count(guid.lower()) != (1 if name in allowed else 0):
             raise ValueError(f"unexpected count of firmware module {name}")
-    if "MUYU UEFI P03".encode("utf-16le") not in expanded:
-        raise ValueError("missing P03 marker")
-    # The kernel's POST record covers the arguments, so both copies must agree.
+    if f"MUYU UEFI {probe}".encode("utf-16le") not in expanded:
+        raise ValueError(f"missing {probe} marker")
+    # The kernel sealing step vets the payload's arguments, so the firmware must pass the same ones.
     if (payload_json["kernel_args"] + "\0").encode("utf-16le") not in expanded:
         raise ValueError("firmware and payload kernel arguments differ")
 
@@ -59,7 +63,7 @@ def check(image, payload_json):
         raise ValueError("ramdisk is not a packed FAT volume")
     if size != payload_json["payload_bytes"]:
         raise ValueError("ramdisk size differs from the payload")
-    print(f"P03 FVMAIN files={len(inner['files'])} ramdisk={rd_size} decoded={size}")
+    print(f"{probe} FVMAIN files={len(inner['files'])} ramdisk={rd_size} decoded={size}")
     print("FD SHA256", hashlib.sha256(fd).hexdigest())
     print("boot SHA256", hashlib.sha256(image).hexdigest())
 

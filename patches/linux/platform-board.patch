@@ -1,8 +1,8 @@
 diff --git a/board.toml b/board.toml
-index 5e91dd6..01f6b76 100644
+index 5e91dd6..eac3639 100644
 --- a/board.toml
 +++ b/board.toml
-@@ -826,19 +826,19 @@ source = "device:dts/muyu.dts"
+@@ -826,27 +826,29 @@ source = "device:dts/muyu.dts"
  
  # Experimental console only. Inherit macOS prelink, root UUIDs and volume list.
  [package.defconfig]
@@ -26,16 +26,19 @@ index 5e91dd6..01f6b76 100644
  config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
  
  [os_overrides."macos-27.3-26C5035r".payload]
-@@ -846,7 +846,7 @@ title = "muyu macOS 27.3 console"
+ title = "muyu macOS 27.3 console"
  kernel_args = ["debug=0x14e", "vc-text=1", "exec-log=1",
-                "sheng-smp=0", "armcpu-spi-ipi=0", "msgbuf=4194304"]
+-               "sheng-smp=0", "armcpu-spi-ipi=0", "msgbuf=4194304"]
++               "sheng-smp=0", "armcpu-spi-ipi=0", "msgbuf=4194304",
++               # 4 KiB pages: the __PRELINK_TEXT lockdown spans the hinted kernel __TEXT (seen on P03).
++               "use_contiguous_hint=0", "kt_fixed_zones=120", "-no_slto_panic"]
  volume = "MUYUESP"
 -size_mib = 94
 +size_mib = 160
  loader = "firmware"
  native_cpu_owner = true
  panic_screen = true
-@@ -862,7 +862,13 @@ owned_memory_outside_reserved = ["0xc8000000:0x02000000", "0xff800000:0x00380000
+@@ -862,7 +864,13 @@ owned_memory_outside_reserved = ["0xc8000000:0x02000000", "0xff800000:0x00380000
  cpu_regs = "0,0x100,0x200,0x300,0x400,0x500,0x600,0x700"
  unique_chip_id = "required"
  

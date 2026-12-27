@@ -40,7 +40,7 @@ python3 ../UniXNU/unixnu ipsw -D . --os macos-27 fetch KernelCache DeviceTree
 
 ## 实机边界
 
-Windows ADB 只读复核 muyu、SM8635、OS4.0.4.0.XOYCNXM、槽位 A，未见 unixnu 分区。禁止复用历史 SHLOG 写盘方案和 userdata 回退路径。每次测试前重新核对设备及槽位。实机已到达 UEFI P01 屏显，尚未启动 XNU。
+Windows ADB 只读复核 muyu、SM8635、OS4.0.4.0.XOYCNXM、槽位 A，未见 unixnu 分区。禁止复用历史 SHLOG 写盘方案和 userdata 回退路径。每次测试前重新核对设备及槽位。P03 已在实机进入 XNU 并输出启动日志，随后在早期内存初始化处 panic，尚未到达根文件系统。
 
 
 ## 原生链接结果
@@ -169,9 +169,9 @@ MH_FILESET 闭包包含 91 项，4 KiB，缺失引用和桩函数均为 0。名�
 
 上游 clang 只写用户态子类型 0x80000002，DarwinBoot 要求内核成员与 fileset 同为 0xc0000002，否则返回 LOAD_ERROR。`stamp-kernel-ptrauth.py` 在预链接前检查上述指令比例后写入标志。上文最小内核也早于此修正，需要重建后才能用于启动。
 
-## P03 首次加载 XNU（仅离线检查，尚未上机）
+## P03 首次加载 XNU（实机已进入 XNU，早期 panic）
 
-依据 docs/HANDOFF-2026-11-08.md 与 12-02.md，muyu 的 ABL 忽略 v4 镜像自带的 ramdisk，改传 init_boot 的约 35 MiB 内容，因此 P03 使用 Android v0。v0 会使用内核后附的设备树并叠加 dtbo 分区，所以附原厂 vendor_boot 的 3 号 DTB（未合并 overlay），不用 P01/P02 的合并树。这一选择尚待实机确认。
+依据 docs/HANDOFF-2026-11-08.md 与 12-02.md，muyu 的 ABL 忽略 v4 镜像自带的 ramdisk，改传 init_boot 的约 35 MiB 内容，因此 P03 使用 Android v0。v0 会使用内核后附的设备树并叠加 dtbo 分区，所以附原厂 vendor_boot 的 3 号 DTB（未合并 overlay），不用 P01/P02 的合并树。P03 实机已确认这条路径可用。
 
 P03 在 P02 补丁之后应用 muyu-macos-p03.patch，新增内存盘、DiskIo 和 FAT 三个模块。UFS、SDCC 和 USB 存储模块仍排除。BDS 只接受唯一且只读的块设备，再调用 DarwinBoot。失败时显示原因，30 秒后请求冷复位。交给 XNU 后没有定时复位，需要长按电源键。没有根文件系统，预期最多到等待根设备或 panic。
 
@@ -187,3 +187,20 @@ python3 scripts/check-muyu-p03.py "$STOCK/muyu-p03.img" "$out/payload/payload.js
 ```
 
 标识 1122334455667788 是合成值。ADT 含随机种子，每次构建的摘要都会变化，需重新审查后更新检查器。本次镜像 42647552 字节，SHA-256 为 0bb8b436da0f78c4f8f085175d1e8282eab0dbe4df12743e11fe72ee9ba2a971。ramdisk 解压后与载荷一致。用主机编译的 DarwinBoot ParseKernel 源码检查载荷内核，返回成功，映像跨度 135 MiB。
+
+### P03 实机结果（2026-12-27 UTC）
+
+启动前复核 muyu、槽位 a、OS4.0.4.0.XOYCNXM。12:49:43 仅执行一次 `fastboot boot`，Sending 和 Booting 均为 OKAY，未写入任何分区。屏幕照片显示 XNU 日志，随后 panic：
+
+```text
+arm_vm_init.c:1378 Assertion failed: !kva_active || (ppte[i] == ARM_PTE_EMPTY) ||
+((ppte[i] & ARM_PTE_HINT) == (ptmp & ARM_PTE_HINT))
+```
+
+PC 与 LR 均位于 `_arm_vm_page_granular_helper`。源码分析：fileset 的 `__PRELINK_TEXT` 段范围包住内核 `__TEXT`。`__TEXT` 先带连续页提示映射，`arm_vm_prot_finalize` 重设 `__PRELINK_TEXT` 保护时不带提示，两者不一致触发断言。UniXNU 文档记载其他 4 KiB 页设备有同样现象，用 `use_contiguous_hint=0` 解决。长按电源键后，12:53:19 恢复 adb，槽位仍为 a，系统启动完成，数据分区仍有原数据。
+
+## P04 关闭连续页提示（仅离线检查，尚未上机）
+
+内核与 P03 相同，只增加启动参数 `use_contiguous_hint=0`、`kt_fixed_zones=120`、`-no_slto_panic`。后两项沿用 sheng 的 macOS 配置，并非针对本次 panic。载荷参数在 platform-board.patch，固件参数在 muyu-macos-p04.patch，两者必须一致，检查器会核对。
+
+在 P03 补丁后应用 `patches/uefi/muyu-macos-p04.patch`，重编 firmware，再按 P03 命令生成载荷并打包为 muyu-p04.img，仍用 check-muyu-p03.py 检查。镜像 42647552 字节，SHA-256 为 c2fcf9d0e80aa68c74958931d0ea9397ad69a960255b45e08ef76c7bfa17f19a。固件模块仍为 99 个，仅 BdsDxe 有代码变化，PcdDxe 只有调试 ID 不同。载荷内核与 P03 逐字节相同，ramdisk 解压后与载荷一致，ParseKernel 返回成功。封印步骤只拒绝会改写内核代码的参数，不把启动参数计入摘要，P03 补丁注释中的相反说法有误。
