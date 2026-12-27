@@ -1,5 +1,5 @@
 diff --git a/board.toml b/board.toml
-index 5e91dd6..c509a10 100644
+index 5e91dd6..86558e2 100644
 --- a/board.toml
 +++ b/board.toml
 @@ -826,27 +826,42 @@ source = "device:dts/muyu.dts"
@@ -43,8 +43,8 @@ index 5e91dd6..c509a10 100644
 +               "sheng-smp=0", "armcpu-spi-ipi=0", "msgbuf=4194304",
 +               # 4 KiB pages: the __PRELINK_TEXT lockdown spans the hinted kernel __TEXT (seen on P03).
 +               "use_contiguous_hint=0", "kt_fixed_zones=120", "-no_slto_panic",
-+               # Read-only check: the root bring-up path reads the LUN 0 GPT and userdata block 0, then panics on purpose.
-+               "muyu-source-storage=1", "native-ufs-smmu-takeover=1", "native-ufs-probe=10"]
++               # Root from unixnu. Without data-persist the Data disk stays in RAM, so nothing is written to UFS.
++               "muyu-source-storage=1", "native-ufs-smmu-takeover=1", "native-ufs-root=1", "muyu-root-partition=unixnu"]
 +root_policies = "{tree}/build/sheng-source-storage/root-policies.bin"
  volume = "MUYUESP"
 -size_mib = 94

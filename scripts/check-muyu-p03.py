@@ -19,6 +19,7 @@ REVIEWED = {
     "acaf8d263eceb1bf22fd33047bf55f5d92b282f6a39580277876af9ee58a66e6": "P06",  # P06 with the full DRAM range in the device tree
     "f112d72166d5a465005bf25edc4fd27e6174d30a4d392a00297f93f78ddacf3a": "P06",  # P07 first try: refused by DarwinBoot, the firmware did not load the Data seed
     "0997c2740ab6c0e6e182a2054d0e1bc0478c2634695b399146ad72b901a20eb4": "P07",
+    "005fbf39487e5ceab556268f9b87a7e6e2cb95431bf7aa03be1d977e9873e4eb": "P08",
 }
 STOCK_DTB3 = "754785b2757a57674cf939609b693a23097d3a66adad102c7027321b429e9610"
 

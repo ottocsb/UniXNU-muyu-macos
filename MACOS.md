@@ -286,7 +286,7 @@ manifest status=1 windows=0 @NativeUfs.cpp:3080
 
 userdata 边界与 Android 读出的 GPT 一致，主 GPT 的头和条目 CRC 均通过驱动校验。这证明 macOS 内核能经正式初始化路径读取内置 UFS。首块没有可识别的文件系统标志，推测是 Android 元数据加密后的密文，未另行核对。尚未测试中断方式的大量读取，也未测试写入。
 
-## P07 根启动内核的只读检查（首次被启动器拒绝，修正版未上机）
+## P07 根启动内核的只读检查（修正后实机通过）
 
 `muyu-macos-root_defconfig` 在 P06 基础上改用 16 KiB 页，并启用签名根、Cryptex 和数据卷挂载。UniXNU 文档默认 16 KiB，sheng 的 macOS 也用它；A720、A520 和 X4 都支持，但在本机上尚未实测。先上机做只读检查，再改分区。
 
@@ -308,3 +308,19 @@ userdata 边界与 Android 读出的 GPT 一致，主 GPT 的头和条目 CRC �
 设备树声明了 `PackedRAMDisk`，但 BDS 直接调用启动器时没有传入数据卷，DarwinBoot 因此拒绝。P06 没有数据卷，所以没有暴露。`patches/uefi/muyu-macos-p07.patch` 让固件读取 `scratch-data.img` 并传给启动器，屏幕新增一行 `Data seed … bytes`，标记改为 `MUYU UEFI P07`。镜像检查器新增一项：载荷带数据卷时，固件必须引用该文件；首次的镜像会被它拒绝。
 
 修正版载荷与首次相同，只换固件。镜像 55607296 字节，SHA-256 为 0997c2740ab6c0e6e182a2054d0e1bc0478c2634695b399146ad72b901a20eb4，离线检查通过，尚未上机。
+
+### P07 修正版实机结果（2026-12-27 UTC）
+
+15:41:02 执行一次 `fastboot boot`，两步均为 OKAY。屏幕照片停在主动触发的 panic：`NATIVE_UFS root check`，`userdata first=2d3000 last=3b147fa`，`manifest status=1 windows=0`，首块内容与 P06 相同。
+
+这证明 16 KiB 页内核能在 SM8635 上启动，根策略签名通过内核验证（失败会在 UFS 启动前停下），UFS 读取正常。数据盘在 UFS 之后才启动，因此尚未测到；根镜像内容、挂载和写入也未测。
+
+## P08 根启动（离线通过，等待改分区）
+
+启动参数以 `native-ufs-root=1 muyu-root-partition=unixnu` 取代 `native-ufs-probe=10`，固件应用 `patches/uefi/muyu-macos-p08.patch`。首次启动不加 `data-persist`，数据卷只在内存中，系统窗口只读，内核不向 UFS 写数据。
+
+载荷新增苹果原版信任缓存：`unixnu ipsw fetch` 取 StaticTrustCache、Cryptex1,SystemTrustCache 和 Cryptex1,AppTrustCache，再用 `bundle-ipsw-trust.py` 按此顺序打包，以 `--owner-trust-cache` 传入。缺少它时 launchd 无法通过 AMFI。
+
+在电脑上用驱动的 `RootLayout.h` 解析“计划中的新分区表 + 根镜像”，得到 unixnu 36783872..61949695，清单状态 0，3 个窗口和 3 个哈希表。新分区表只改 userdata 的结束位置并新增 unixnu，条目数从 32 扩到 128；ABL 是否接受 128 项尚未在本机验证。
+
+镜像 56008704 字节，SHA-256 为 005fbf39487e5ceab556268f9b87a7e6e2cb95431bf7aa03be1d977e9873e4eb，离线检查通过。unixnu 分区还不存在，此时启动只会报 `root partition missing`。已知缺口：`apfs-boot-shim` 需要的 `apfs_boot_util` 尚未提供，launchd 的挂载任务可能失败。
