@@ -27,6 +27,7 @@ from unixnu.devicetree import generate
 
 config = parse_config(Path(status["config_path"]).read_text())
 assert board["arch"]["page_size"] == 4096 and not config.get("XNU_ARM64_16K_PAGES")
+assert config.get("XNU_KERNEL_CHAINED_FIXUPS") and not config.get("XNU_NATIVE_ARCH_TIMER")
 for key in ("XNU_BUILD_ARCHIVES", "XNU_NATIVE_UFS", "XNU_NATIVE_ADRENO"):
     assert not config.get(key), key
 for section in ("root", "userdata"):

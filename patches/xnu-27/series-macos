@@ -1,1 +1,3 @@
 muyu-console-clear.patch
+device:patches/linux/reference-only.patch
+native-stack-shift.patch

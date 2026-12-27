@@ -1,3 +1,5 @@
+CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y
+# CONFIG_XNU_NATIVE_ARCH_TIMER is not set
 # CONFIG_XNU_BUILD_ARCHIVES is not set
 # Bootstrap pass: build the base 4 KiB XNU and a prelinked candidate with
 # no device archives. This produces the compile records and the original-class
