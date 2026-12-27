@@ -331,4 +331,10 @@ userdata 边界与 Android 读出的 GPT 一致，主 GPT 的头和条目 CRC �
 
 apply 前需先卸载 TWRP 的 `/data/user/0` 和 `/sdcard` 绑定挂载，否则脚本会在 F2FS 缩小后停在卸载 /data 这一步。
 
-重启 TWRP 后 `verify` 通过，/data 的文件数和占用与改动前相同。16:00:47 确认 Android 启动完成，槽位 a，/data 为 129G，说明 ABL 和 Android 都接受 128 项的 GPT。根镜像尚未写入 unixnu。
+重启 TWRP 后 `verify` 通过，/data 的文件数和占用与改动前相同。16:00:47 确认 Android 启动完成，槽位 a，/data 为 129G，说明 ABL 和 Android 都接受 128 项的 GPT。
+
+### 写入根镜像
+
+用户在 TWRP 中把 `userdata-root.img` 写入 unixnu。WSL 下整盘传输不可靠：`adb exec-in` 只写了约 145 MB 就静默结束，`adb push` 到块设备约 3.5 GB 后 adbd 卡死。改为每 512 MiB 一块，先 push 到 `/tmp` 核对 MD5，再 dd 写入并清缓存回读，已正确的块跳过，33 块全部通过。
+
+最后清缓存整体回读 17603493888 字节，SHA-256 为 35b1c581c7074c626b4b3750af93901a988425e42671f1aaeafd7fd6e13de199，与本地镜像一致；主 GPT 不变。
