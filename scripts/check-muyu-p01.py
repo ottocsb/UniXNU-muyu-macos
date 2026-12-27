@@ -1,4 +1,4 @@
-"""Inspect the offline P01 image. No device access. A GUID check cannot audit opaque DXE code."""
+"""Inspect the offline P01 or P02 image. No device access. A GUID check cannot audit opaque DXE code."""
 import hashlib
 from pathlib import Path
 import runpy
@@ -39,14 +39,28 @@ def check(image):
     inner = fv["parse_fv"](expanded, 8, "FVMAIN")
     fv["verify_sec_entry_argument"](fd, expanded)
     guids = {item["guid"].lower() for volume in (outer, inner) for item in volume["files"]}
-    for name, guid in blocked.items():
+    digest = hashlib.sha256(image).hexdigest()
+    builds = {
+        "8592589968f447ca3403442d314cfa4212bf792c0e8d8903373deb6d34437b39": "P01",
+        "21d60f01d3f649e1aedc1c0b1b2125ac687034fc570de1cb656333dd7deef3b4": "P02",
+    }
+    probe = builds.get(digest)
+    if probe is None:
+        raise ValueError("unreviewed image digest")
+    excluded = blocked.copy()
+    if probe == "P02":
+        loader = excluded.pop("DarwinBoot")
+        if sum(item["guid"] == loader for item in inner["files"]) != 1:
+            raise ValueError("expected one DarwinBoot DXE")
+        for marker in ("DarwinBoot rev", "Largest descriptor", "FB %lx"):
+            if marker.encode("utf-16le") not in expanded:
+                raise ValueError(f"missing {marker}")
+    for name, guid in excluded.items():
         if guid in guids:
             raise ValueError(f"unexpected firmware module {name}")
-    if "MUYU UEFI P01  BDS AfterConsole".encode("utf-16le") not in expanded:
-        raise ValueError("missing P01 console marker")
-    if hashlib.sha256(image).hexdigest() != "8592589968f447ca3403442d314cfa4212bf792c0e8d8903373deb6d34437b39":
-        raise ValueError("not the inspected P01 build; review changes before updating the pin")
-    print(f"FVMAIN files={len(inner['files'])}, excluded GUIDs={len(blocked)}")
+    if f"MUYU UEFI {probe}  BDS AfterConsole".encode("utf-16le") not in expanded:
+        raise ValueError(f"missing {probe} console marker")
+    print(f"{probe} FVMAIN files={len(inner['files'])}, excluded GUIDs={len(excluded)}")
     print("FD SHA256", hashlib.sha256(fd).hexdigest())
     print("boot SHA256", hashlib.sha256(image).hexdigest())
 

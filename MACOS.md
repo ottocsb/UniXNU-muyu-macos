@@ -83,10 +83,28 @@ python3 scripts/check-muyu-p01.py "$STOCK/muyu-p01.img"
 启动前核对 WSL 和 Windows 镜像摘要一致。Fastboot 返回 muyu、槽位 a、已解锁。现场有人录像并准备手动复位。
 
 - 11:09:36 仅执行一次 `fastboot boot`。发送和启动均返回 OKAY，总用时 0.311 秒。
-- 现场观察者确认屏幕出现 `MUYU UEFI P01` 和 GOP 信息。根据打印位置可定位到 BDS AfterConsole。未收到原始画面，GOP 尺寸和复位方式未独立核实。
+- 现场观察者确认屏幕出现 `MUYU UEFI P01` 和 GOP 分辨率 3200 × 2136。根据打印位置可定位到 BDS AfterConsole。未收到原始画面，复位方式未独立核实。
 - 11:10:35 首次重新检测到 ADB，距发送约 59 秒。11:10:41 读取到 `sys.boot_completed=1`，仍为 muyu、SM8635、OS4.0.4.0.XOYCNXM、槽位 A、DTB 3 / DTBO 0，数据卷已挂载。
 
 未执行刷写、擦除、格式化、切槽或分区操作。返回检查未逐文件验证用户数据。此轮仅验证 UEFI 屏显路径，镜像不含 XNU。工作区本地日志为 `logs/p01-{fastboot,time,boot,observation,return}.log`，不含屏幕输出。
+
+## P02 交接条件检查
+
+在 P01 的四个补丁之后、编译 firmware 之前应用下列补丁。沿用 P01 编译命令和 DTB，bootimg 输出文件名改为 muyu-p02.img，保持 `--ramdisk none`。检查两次构建时分别保留原镜像。
+
+```bash
+git -C "$MU" apply --ignore-space-change "$PWD/patches/uefi/muyu-macos-p02.patch"
+# 完成 firmware 和 bootimg 后执行
+python3 scripts/check-muyu-p01.py "$STOCK/muyu-p02.img"
+```
+
+本次 P02 为 2940928 字节，SHA-256 为 21d60f01d3f649e1aedc1c0b1b2125ac687034fc570de1cb656333dd7deef3b4。BootShim 与 P01 相同。逐文件对比 FVMAIN 共 96 项，仅新增 DarwinBoot，BdsDxe 更新屏显，PcdDxe 只有 RSDS 调试标识中 8 字节不同。另 11 个禁用模块均未出现，变量仍在内存中模拟。沿用 P01 的安全限制和恢复预案。
+
+DarwinBoot 源码版本 e27fa7b0708023282b7bc9850e2b913efe96b51c。入口仅注册协议。P02 查询协议，不调用 Boot，不加载 XNU，不请求文件系统或块设备。屏显 30 秒后请求冷复位。记录以下值用于后续判断。
+
+- GOP 的 stride 以像素计，fmt 为 UEFI PixelFormat 枚举。FB 地址与字节数均为十六进制。仅凭 3200 × 2136 不能推断实际行跨度或扫描输出地址。
+- DarwinBoot 预期 rev 20000、ready 1，仅说明协议版本和入口指针符合预期。
+- Largest descriptor 为单个最大 EfiConventionalMemory 描述符的基址和字节数，均为十六进制。没有尝试分配内核窗口。DarwinBoot 可合并相邻范围，最终还需核对保留区和对齐要求。
 
 ## 平台内核与 26C5035r 预链接
 

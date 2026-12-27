@@ -1,0 +1,93 @@
+diff --git a/Platforms/Xiaomi/muyuPkg/Include/DXE.inc b/Platforms/Xiaomi/muyuPkg/Include/DXE.inc
+index d5c061f..94fb1dd 100644
+--- a/Platforms/Xiaomi/muyuPkg/Include/DXE.inc
++++ b/Platforms/Xiaomi/muyuPkg/Include/DXE.inc
+@@ -96,3 +96,4 @@
+   INF Binaries/muyu/QcomPkg/Drivers/PILProxyDxe/PILProxyDxe.inf
+   INF Binaries/muyu/QcomPkg/Drivers/SPSSDxe/SPSSDxe.inf
+   INF Binaries/muyu/QcomPkg/Drivers/SSRDxe/SSRDxe.inf
++  INF DarwinBootPkg/Driver/DarwinBoot.inf
+diff --git a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
+index e664efc..beceb46 100644
+--- a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
++++ b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
+@@ -22,6 +22,7 @@
+ #include <Configuration/BootDevices.h>
+ 
+ #include "BootManager.h"
++#include <Protocol/UniXNULoader.h>
+ 
+ //
+ // Global Variables
+@@ -125,11 +126,48 @@ PlatformBootManagerAfterConsole ()
+ 
+   // End the probe here, before secondary storage initialization or boot selection.
+   gST->ConOut->ClearScreen (gST->ConOut);
+-  Print (L"MUYU UEFI P01  BDS AfterConsole\r\n");
++  Print (L"MUYU UEFI P02  BDS AfterConsole\r\n");
+   if ((GopProtocol != NULL) && (GopProtocol->Mode != NULL) &&
+       (GopProtocol->Mode->Info != NULL)) {
+-    Print (L"GOP %u x %u\r\n", GopProtocol->Mode->Info->HorizontalResolution,
+-           GopProtocol->Mode->Info->VerticalResolution);
++    EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *Mode = GopProtocol->Mode;
++    Print (L"GOP %u x %u stride %u fmt %u\r\n", Mode->Info->HorizontalResolution,
++           Mode->Info->VerticalResolution, Mode->Info->PixelsPerScanLine, Mode->Info->PixelFormat);
++    Print (L"FB %lx bytes %lx\r\n", Mode->FrameBufferBase, (UINT64)Mode->FrameBufferSize);
++  }
++  {
++    UNIXNU_LOADER_PROTOCOL *Loader = NULL;
++    Status = gBS->LocateProtocol (&gUniXNULoaderProtocolGuid, NULL, (VOID **)&Loader);
++    if (!EFI_ERROR (Status) && (Loader != NULL)) {
++      Print (L"DarwinBoot rev %x ready %u\r\n", Loader->Revision,
++             (UINT32)((Loader->Revision == UNIXNU_LOADER_REVISION) && (Loader->Boot != NULL)));
++    } else {
++      Print (L"DarwinBoot %r\r\n", Status);
++    }
++  }
++  {
++    UINTN Size = 0, Key, Stride, Offset;
++    UINT32 Version;
++    UINT64 Base = 0, Pages = 0;
++    EFI_MEMORY_DESCRIPTOR *Map = NULL;
++    Status = gBS->GetMemoryMap (&Size, NULL, &Key, &Stride, &Version);
++    if ((Status == EFI_BUFFER_TOO_SMALL) && (Size < SIZE_1MB)) {
++      Size += SIZE_4KB;
++      Map = AllocatePool (Size);
++      if (Map != NULL) {
++        Status = gBS->GetMemoryMap (&Size, Map, &Key, &Stride, &Version);
++        if (!EFI_ERROR (Status) && (Stride >= sizeof (*Map))) {
++          for (Offset = 0; (Size - Offset) >= Stride; Offset += Stride) {
++            EFI_MEMORY_DESCRIPTOR *D = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Map + Offset);
++            if ((D->Type == EfiConventionalMemory) && (D->NumberOfPages > Pages)) {
++              Pages = D->NumberOfPages;
++              Base = D->PhysicalStart;
++            }
++          }
++        }
++        FreePool (Map);
++      }
++    }
++    Print (L"Largest descriptor %lx bytes %lx (hex)\r\n", Base, EFI_PAGES_TO_SIZE (Pages));
+   }
+   Print (L"Cold reset in 30 seconds\r\n");
+   gBS->Stall (30000000);
+diff --git a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManagerLib.inf b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManagerLib.inf
+index 2310dc6..08edb2a 100644
+--- a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManagerLib.inf
++++ b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManagerLib.inf
+@@ -17,6 +17,7 @@
+   KeyCallback.c
+ 
+ [Packages]
++  UniXNUPkg/UniXNUPkg.dec
+   MdePkg/MdePkg.dec
+   PcBdsPkg/PcBdsPkg.dec
+   MsCorePkg/MsCorePkg.dec
+@@ -45,6 +46,7 @@
+   gEfiEndOfDxeEventGroupGuid
+ 
+ [Protocols]
++  gUniXNULoaderProtocolGuid
+   gKeypadDeviceProtocolGuid
+   gEfiGraphicsOutputProtocolGuid
+   gEfiSimpleTextInputExProtocolGuid
