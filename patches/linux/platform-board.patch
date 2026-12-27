@@ -1,8 +1,8 @@
 diff --git a/board.toml b/board.toml
-index 5e91dd6..e99e1c4 100644
+index 5e91dd6..01f6b76 100644
 --- a/board.toml
 +++ b/board.toml
-@@ -826,7 +826,7 @@ source = "device:dts/muyu.dts"
+@@ -826,19 +826,19 @@ source = "device:dts/muyu.dts"
  
  # Experimental console only. Inherit macOS prelink, root UUIDs and volume list.
  [package.defconfig]
@@ -10,8 +10,11 @@ index 5e91dd6..e99e1c4 100644
 +"macos-27.3-26C5035r" = "muyu-macos-platform_defconfig"
  
  [os_overrides."macos-27.3-26C5035r"]
- remove = ["kernel.embedded_components", "gpu", "video", "bootimg"]
-@@ -836,9 +836,9 @@ include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "GopFramebuffe
+-remove = ["kernel.embedded_components", "gpu", "video", "bootimg"]
++remove = ["kernel.embedded_components", "gpu", "video", "bootimg.kernel_tail_probe", "bootimg.dtb_node"]
+ 
+ [os_overrides."macos-27.3-26C5035r".components]
+ include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "GopFramebuffer"]
  
  [os_overrides."macos-27.3-26C5035r".kernel]
  # First pass builds the reference kernel without iPadOS driver archives.
@@ -23,3 +26,26 @@ index 5e91dd6..e99e1c4 100644
  config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
  
  [os_overrides."macos-27.3-26C5035r".payload]
+@@ -846,7 +846,7 @@ title = "muyu macOS 27.3 console"
+ kernel_args = ["debug=0x14e", "vc-text=1", "exec-log=1",
+                "sheng-smp=0", "armcpu-spi-ipi=0", "msgbuf=4194304"]
+ volume = "MUYUESP"
+-size_mib = 94
++size_mib = 160
+ loader = "firmware"
+ native_cpu_owner = true
+ panic_screen = true
+@@ -862,7 +862,13 @@ owned_memory_outside_reserved = ["0xc8000000:0x02000000", "0xff800000:0x00380000
+ cpu_regs = "0,0x100,0x200,0x300,0x400,0x500,0x600,0x700"
+ unique_chip_id = "required"
+ 
++# Android v0: the muyu ABL ignores the ramdisk of a v4 image and passes init_boot's instead.
++[os_overrides."macos-27.3-26C5035r".bootimg.image]
++header_version = 0
++ramdisk_compression = "uefi-chunks"
++
+ [os_overrides."macos-27.3-26C5035r".payload.runtime]
++enabled = false
+ target = "macos27"
+ build = "26C5035r"
+ skip_setup = false

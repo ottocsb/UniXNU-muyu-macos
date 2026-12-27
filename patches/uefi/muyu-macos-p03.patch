@@ -1,0 +1,105 @@
+P03: boot XNU from the read-only boot image ramdisk. Applies after muyu-macos-p02.patch.
+
+diff --git a/Platforms/Xiaomi/muyuPkg/Include/DXE.inc b/Platforms/Xiaomi/muyuPkg/Include/DXE.inc
+index 94fb1dd..7ee9add 100644
+--- a/Platforms/Xiaomi/muyuPkg/Include/DXE.inc
++++ b/Platforms/Xiaomi/muyuPkg/Include/DXE.inc
+@@ -97,3 +97,7 @@
+   INF Binaries/muyu/QcomPkg/Drivers/SPSSDxe/SPSSDxe.inf
+   INF Binaries/muyu/QcomPkg/Drivers/SSRDxe/SSRDxe.inf
+   INF DarwinBootPkg/Driver/DarwinBoot.inf
++  # The boot image ramdisk, read-only. No flash storage driver is included.
++  INF UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
++  INF MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoDxe.inf
++  INF FatPkg/EnhancedFatDxe/Fat.inf
+diff --git a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
+index bd77f69..b1bc918 100644
+--- a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
++++ b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
+@@ -23,6 +23,11 @@
+ 
+ #include "BootManager.h"
+ #include <Protocol/UniXNULoader.h>
++#include <Protocol/BlockIo.h>
++#include <Protocol/SimpleFileSystem.h>
++
++// Must equal kernel_args of the payload: the kernel's POST record covers them.
++#define P03_KERNEL_ARGS  L"debug=0x14e vc-text=1 exec-log=1 sheng-smp=0 armcpu-spi-ipi=0 msgbuf=4194304"
+ 
+ //
+ // Global Variables
+@@ -96,6 +101,43 @@ PostGopSetup (OUT EFI_GRAPHICS_OUTPUT_PROTOCOL **GopProtocol)
+   *GopProtocol = LocalGopProtocol;
+ }
+ 
++// Boot XNU from the ramdisk volume. Returns only on failure. Any other block
++// device, or a writable one, stops the boot.
++STATIC
++EFI_STATUS
++StartKernel (VOID)
++{
++  EFI_STATUS                  Status;
++  EFI_HANDLE                  *Handles = NULL;
++  UINTN                       Count    = 0;
++  EFI_BLOCK_IO_PROTOCOL       *BlockIo = NULL;
++  VOID                        *Fs      = NULL;
++  UNIXNU_LOADER_PROTOCOL      *Loader  = NULL;
++  UNIXNU_LOADER_BOOT_REQUEST  Request  = { 0 };
++
++  Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiBlockIoProtocolGuid, NULL, &Count, &Handles);
++  Print (L"Block devices %u %r\r\n", (UINT32)Count, Status);
++  if (EFI_ERROR (Status)) { return Status; }
++  if (Count != 1) { return EFI_ACCESS_DENIED; }
++  Status = gBS->HandleProtocol (Handles[0], &gEfiBlockIoProtocolGuid, (VOID **)&BlockIo);
++  if (EFI_ERROR (Status)) { return Status; }
++  if (!BlockIo->Media->ReadOnly) { return EFI_ACCESS_DENIED; }
++  Print (L"Ramdisk %lu MiB\r\n", RShiftU64 (MultU64x32 (BlockIo->Media->LastBlock + 1, BlockIo->Media->BlockSize), 20));
++
++  gBS->ConnectController (Handles[0], NULL, NULL, TRUE);
++  Status = gBS->HandleProtocol (Handles[0], &gEfiSimpleFileSystemProtocolGuid, &Fs);
++  Print (L"FAT volume %r\r\n", Status);
++  if (EFI_ERROR (Status)) { return Status; }
++
++  Status = gBS->LocateProtocol (&gUniXNULoaderProtocolGuid, NULL, (VOID **)&Loader);
++  if (EFI_ERROR (Status)) { return Status; }
++  Request.Volume     = Handles[0];
++  Request.KernelPath = L"\\EFI\\UniXNU\\Payloads\\kernel.macho";
++  Request.BootArgs   = P03_KERNEL_ARGS;
++  Print (L"Loading XNU\r\n");
++  return Loader->Boot (Loader, &Request);
++}
++
+ VOID
+ EFIAPI
+ PlatformBootManagerAfterConsole ()
+@@ -126,7 +168,7 @@ PlatformBootManagerAfterConsole ()
+ 
+   // End the probe here, before secondary storage initialization or boot selection.
+   gST->ConOut->ClearScreen (gST->ConOut);
+-  Print (L"MUYU UEFI P02  BDS AfterConsole\r\n");
++  Print (L"MUYU UEFI P03  BDS AfterConsole\r\n");
+   if ((GopProtocol != NULL) && (GopProtocol->Mode != NULL) &&
+       (GopProtocol->Mode->Info != NULL)) {
+     EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *Mode = GopProtocol->Mode;
+@@ -169,6 +211,8 @@ PlatformBootManagerAfterConsole ()
+     }
+     Print (L"Largest descriptor %lx bytes %lx (hex)\r\n", Base, EFI_PAGES_TO_SIZE (Pages));
+   }
++  Status = StartKernel ();
++  Print (L"P03 stopped: %r\r\n", Status);
+   Print (L"Cold reset in 30 seconds\r\n");
+   gBS->Stall (30000000);
+   gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
+diff --git a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManagerLib.inf b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManagerLib.inf
+index 46aa581..7c92ce0 100644
+--- a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManagerLib.inf
++++ b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManagerLib.inf
+@@ -47,6 +47,8 @@
+ 
+ [Protocols]
+   gUniXNULoaderProtocolGuid
++  gEfiBlockIoProtocolGuid
++  gEfiSimpleFileSystemProtocolGuid
+   gKeypadDeviceProtocolGuid
+   gEfiGraphicsOutputProtocolGuid
+   gEfiSimpleTextInputExProtocolGuid

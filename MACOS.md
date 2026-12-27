@@ -4,7 +4,7 @@
 
 ## WSL Ubuntu 24.04
 
-使用同级 UniXNU 本地 macos 分支 c83ed08ef27dcd1bacd1136e8373d34e8512ca20，基于提交 e839161d2405ef2fcb4bea26ba72e6203aabc1bf。所有仓库、缓存和输出均放在 WSL 原生文件系统。新检出时先设置以下环境，避免 Windows 的自动换行转换影响补丁与可执行脚本。已有缓存先检查本地更改和 git ls-files --eol，脚本不会重置工作树。
+使用同级 UniXNU 本地 macos 分支 339c6d39763dc499d1ceaf83d8b1ceb067d11630，基于提交 e839161d2405ef2fcb4bea26ba72e6203aabc1bf。所有仓库、缓存和输出均放在 WSL 原生文件系统。新检出时先设置以下环境，避免 Windows 的自动换行转换影响补丁与可执行脚本。已有缓存先检查本地更改和 git ls-files --eol，脚本不会重置工作树。
 
 ```bash
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=false
@@ -116,7 +116,16 @@ Windows 与 WSL 核对镜像 SHA-256 一致。ADB 核实系统版本、槽位 A�
 | 11:19:51 | 首次重新检测到 ADB device，距发送 57 秒 |
 | 11:19:56 | `sys.boot_completed=1`，仍为 muyu、SM8635、OS4.0.4.0.XOYCNXM、槽位 A、DTB 3 / DTBO 0，数据卷已挂载，电量 40% |
 
-本地证据为 `logs/p02-{pre,fastboot,time,boot,observation,return}.log`。主机日志不能确认屏显、复位原因或协议状态。待核对现场录像。未执行刷写、擦除、切槽或分区操作，未启动 XNU。
+本地证据为 `logs/p02-{pre,fastboot,time,boot,observation,return}.log`。主机日志不能确认屏显和复位原因。未执行刷写、擦除、切槽或分区操作，未启动 XNU。
+
+现场观察者随后从录像读出以下屏显值。未收到原始画面。
+
+| 项目 | 屏显值 | 结论 |
+| --- | --- | --- |
+| GOP | stride 3200，fmt 1 | 行跨度 12800 字节，像素格式符合 DarwinBoot 要求 |
+| FB | e3940000 | 与原厂设备树的 splash 区和 Display_Reserved 一致。字节数未报告 |
+| DarwinBoot | rev 20000，ready 1 | 加载协议已注册 |
+| Largest descriptor | 8c0000000，bytes 240000000 | 0x8c0000000 至 0xb00000000 共 9 GiB，可容纳 6 GiB 内核窗口 |
 
 ## 平台内核与 26C5035r 预链接
 
@@ -138,6 +147,8 @@ args=(-D "$work/platform" --os macos-27 --local-module "driver:ArmCpu=$work/ArmC
 python3 ../UniXNU/unixnu defconfig muyu-macos-platform_defconfig "${args[@]}"
 python3 ../UniXNU/unixnu kernel "${args[@]}" --skip-prelink -j18
 out=../UniXNU/out/muyu/macos-27.3-26C5035r/muyu-macos-platform
+python3 scripts/stamp-kernel-ptrauth.py \
+    "$out/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf"
 cp "$out/kernel/kernel.macho" "$out/kernel/native.macho"
 python3 ../UniXNU/unixnu prelink "${args[@]}" --kernelcache "$PWD/../UniXNU/out/ipsw/26C5035r/kernelcache.decompressed"
 python3 scripts/check-muyu-kernel.py "$out"
@@ -147,7 +158,32 @@ python3 scripts/check-muyu-kernel.py "$out"
 
 | 平台版产物 | 字节数 | SHA-256 |
 | --- | ---: | --- |
-| native.macho | 24213912 | 87d9efb40143ddb6ca262ef9937c38771038d78a03b1c44aedb1eecc7bf663df |
-| kernel.macho | 142082048 | 32ebe8a20c0dbc73ce25b4aac07b8cfc8545dc666a16fca369998180e0958899 |
+| native.macho（写入 ABI 标志前） | 24246952 | 04562a24f6805f7aa926e2465abdf5734b4e5233b1be0f21c9244c4cec9ee542 |
+| kernel.macho | 142082048 | d29f2251373eb115023c5df041967cfc18f68f65f4a4c914b8f7c25d9033e070 |
 
-MH_FILESET 闭包包含 91 项，4 KiB，缺失引用和桩函数均为 0。名称匹配阶段有 139 个未配对目标，另有 7 个 personality 被剔除。kernel.json 的 mapping_complete=true、loadable=false、runtime_qualified=false。保留为离线候选，未打入 P01。不要将本机绝对路径、IPSW、固件、构建输出或设备标识提交到 Git。
+MH_FILESET 闭包包含 91 项，4 KiB，缺失引用和桩函数均为 0。名称匹配阶段有 139 个未配对目标，另有 7 个 personality 被剔除。kernel.json 的 mapping_complete=true、loadable=false、runtime_qualified=false。这两个值由预链接工具固定写为 false，不代表检查失败。不要将本机绝对路径、IPSW、固件、构建输出或设备标识提交到 Git。
+
+### 指针认证 ABI 修正
+
+最初的平台内核（kernel.macho 32ebe8a2…）不能启动。arm64e 构建缺少 `-fptrauth-function-pointer-type-discrimination`，苹果 clang 在 `-mkernel` 下默认开启，上游 clang 需要显式指定。该内核有 3747 条 blraaz、9739 条 blraa，苹果 26C5035r kernelcache 为 23 和 252648，两者的函数指针签名不兼容。参数已加入 unixnu-target.patch，只作用于 arm64e。换参数后必须使用空的输出目录。重建后为 9 条 blraaz、13477 条 blraa。
+
+上游 clang 只写用户态子类型 0x80000002，DarwinBoot 要求内核成员与 fileset 同为 0xc0000002，否则返回 LOAD_ERROR。`stamp-kernel-ptrauth.py` 在预链接前检查上述指令比例后写入标志。上文最小内核也早于此修正，需要重建后才能用于启动。
+
+## P03 首次加载 XNU（仅离线检查，尚未上机）
+
+依据 docs/HANDOFF-2026-11-08.md 与 12-02.md，muyu 的 ABL 忽略 v4 镜像自带的 ramdisk，改传 init_boot 的约 35 MiB 内容，因此 P03 使用 Android v0。v0 会使用内核后附的设备树并叠加 dtbo 分区，所以附原厂 vendor_boot 的 3 号 DTB（未合并 overlay），不用 P01/P02 的合并树。这一选择尚待实机确认。
+
+P03 在 P02 补丁之后应用 muyu-macos-p03.patch，新增内存盘、DiskIo 和 FAT 三个模块。UFS、SDCC 和 USB 存储模块仍排除。BDS 只接受唯一且只读的块设备，再调用 DarwinBoot。失败时显示原因，30 秒后请求冷复位。交给 XNU 后没有定时复位，需要长按电源键。没有根文件系统，预期最多到等待根设备或 panic。
+
+```bash
+git -C "$MU" apply --ignore-space-change "$PWD/patches/uefi/muyu-macos-p03.patch"
+# 按 P01 命令编译 firmware 后执行。work、args、out 沿用上一节。DTB3 为 vendor_boot 中第 4 个 DTB。
+export PATH="$MU/Mu_Basecore/BaseTools/Source/C/bin:$PATH"
+python3 ../UniXNU/unixnu payload "${args[@]}" --uefi "$MU" --unique-chip-id 1122334455667788
+python3 ../UniXNU/unixnu bootimg "${args[@]}" --uefi "$MU" --edk2 "$MU/Mu_Basecore" \
+    --fd "$MU/Build/muyuPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd" --dtb "$DTB3" \
+    --ramdisk "$out/payload/payload.img" -o "$STOCK/muyu-p03.img"
+python3 scripts/check-muyu-p03.py "$STOCK/muyu-p03.img" "$out/payload/payload.json"
+```
+
+标识 1122334455667788 是合成值。ADT 含随机种子，每次构建的摘要都会变化，需重新审查后更新检查器。本次镜像 42647552 字节，SHA-256 为 0bb8b436da0f78c4f8f085175d1e8282eab0dbe4df12743e11fe72ee9ba2a971。ramdisk 解压后与载荷一致。用主机编译的 DarwinBoot ParseKernel 源码检查载荷内核，返回成功，映像跨度 135 MiB。
