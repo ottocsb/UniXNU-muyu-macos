@@ -27,13 +27,13 @@ include = ["ArmDTPlatform", "ArmCpu", "RamBlock", "ShengUfs", "AppleKeyStoreStat
 # image_sha256), NOT the .dmg.aea container digest: the container changes with its wrapper, the
 # image is what the block table covers. The container digests are recorded in
 # scripts/data/owner-os-policy-27.json as dmg_sha256.
-[root]
+[os_overrides."ipados-27.0.1-24A446".root]
 os_volume_uuid = "2F8E6EED-68D5-4261-B8A3-12571BAA2DD4"
 os_image_sha256 = "8a12cdad43f8f0d33dadcf01a800a560222baf40c05f71374c460ba57ba3a739"
 systemos_volume_uuid = "F914C62A-AD00-47C6-8281-5746291C339A"
 systemos_image_sha256 = "d5b4873d35c85f96eaafaa31c59602b485afe33b5067eff1af67ba31204cdb4a"
 
-[userdata]
+[os_overrides."ipados-27.0.1-24A446".userdata]
 first_lba = 0x2d3000
 last_lba = 0x3b147fa
 lba_bytes = 4096
@@ -42,7 +42,7 @@ windows = [
   { name = "SystemOS", component = "Cryptex1,SystemOS" },
 ]
 
-[adt.chosen.bytes]
+[os_overrides."ipados-27.0.1-24A446".adt.chosen.bytes]
 # The owner boot-set identity this port publishes (scripts/gen-muyu-owner-identity.py in the device
 # repository), matching Uke/Sheng's VerifiedRoot.OwnerBootSet.v1. These two values must equal
 # owner_boot_set_hash / owner_boot_set_domain in the generated package/OwnerBootIdentity.h, which the
@@ -178,7 +178,7 @@ path = ".cache/firmware/muyu-video/vpu30_2v.mbn"
 bytes = 2331336
 sha256 = "ade31bd36e5079ac59ec62cc7310ed4603d5bb80a4161c758485bec0ae518ee8"
 
-[kernel.prelink]
+[os_overrides."ipados-27.0.1-24A446".kernel.prelink]
 tool = "kits/XnuPrelink/emit_prelink.py"
 kernel = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf"
 # The 24A446 kernelcache, not 21H461: the fixtures the device archives bind against
@@ -288,7 +288,7 @@ BUILDID_STRING = "muyu-research"
 
 # The ramdisk of the boot image: a FAT volume with the UniXNU config, the kernel, its device tree and
 # the optional trust cache and Data seed. The loader (DarwinBoot) is part of the firmware volume.
-[payload]
+[os_overrides."ipados-27.0.1-24A446".payload]
 # Bring-up: no menu wait at all; spurious USB input events cancel a countdown.
 timeout = 0
 # Accepted uke 24A446 live text fixups (same dyld_shared_cache_arm64e.01):
@@ -709,11 +709,11 @@ kernel_args = [
 
 # The verified 24A446 icon-service environment. Build the signed launchd cache with
 # scripts/build-icon-service-cache.py and add it to the GPU addon as xpc/launchd.plist(.sig).
-[payload.runtime.launchd_job_environment."com.apple.iconservices.iconservicesagent"]
+[os_overrides."ipados-27.0.1-24A446".payload.runtime.launchd_job_environment."com.apple.iconservices.iconservicesagent"]
 FORCE_SOFTWARE_RENDERER = "0"
 CI_ENABLE_METAL_GPU = "0"
 
-[payload.adt]
+[os_overrides."ipados-27.0.1-24A446".payload.adt]
 tool = "scripts/make-muyu-adt.py"
 chip_id = "207"
 # 256 MiB (uke's value) is not enough: with the Data volume and union SystemOS mounted, launchd's
@@ -823,3 +823,46 @@ device_type = "buttons"
 # Values are the ones the working iPadOS 17 image already declares (scripts/make-muyu-adt.py).
 [device_tree]
 source = "device:dts/muyu.dts"
+
+# Experimental console only. Inherit macOS prelink, root UUIDs and volume list.
+[package.defconfig]
+"macos-27.3-26C5035r" = "muyu-macos_defconfig"
+
+[os_overrides."macos-27.3-26C5035r"]
+remove = ["kernel.embedded_components", "gpu", "video"]
+
+[os_overrides."macos-27.3-26C5035r".components]
+include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "GopFramebuffer"]
+
+[os_overrides."macos-27.3-26C5035r".kernel]
+# First pass builds the reference kernel without iPadOS driver archives.
+archives = []
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu-12377/series", "os:patches/xnu/series", "device:patches/xnu-27/series-macos"]
+defconfig = "muyu-macos_defconfig"
+config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
+
+[os_overrides."macos-27.3-26C5035r".payload]
+title = "muyu macOS 27.3 console"
+kernel_args = ["debug=0x14e", "vc-text=1", "exec-log=1",
+               "sheng-smp=0", "armcpu-spi-ipi=0", "msgbuf=4194304"]
+volume = "MUYUESP"
+size_mib = 94
+loader = "firmware"
+native_cpu_owner = true
+panic_screen = true
+
+[os_overrides."macos-27.3-26C5035r".payload.adt]
+chip_id = "6050"
+ipad_identity = false
+persistent_data = false
+tool = "scripts/make-muyu-adt.py"
+owned_memory_size = "0x180000000"
+owned_memory_outside_ranges = 64
+owned_memory_outside_reserved = ["0xc8000000:0x02000000", "0xff800000:0x00380000"]
+cpu_regs = "0,0x100,0x200,0x300,0x400,0x500,0x600,0x700"
+unique_chip_id = "required"
+
+[os_overrides."macos-27.3-26C5035r".payload.runtime]
+target = "macos27"
+build = "26C5035r"
+skip_setup = false
