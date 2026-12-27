@@ -1,4 +1,4 @@
-"""Inspect the offline P03 or P04 image (Android v0, UEFI + XNU ramdisk). No device access."""
+"""Inspect the offline P03, P04 or P05 image (Android v0, UEFI + XNU ramdisk). No device access."""
 import hashlib
 from pathlib import Path
 import runpy
@@ -14,6 +14,7 @@ allowed = {"DarwinBoot", "UniXNURamDiskDxe", "DiskIoDxe", "Fat"}
 REVIEWED = {
     "0bb8b436da0f78c4f8f085175d1e8282eab0dbe4df12743e11fe72ee9ba2a971": "P03",
     "c2fcf9d0e80aa68c74958931d0ea9397ad69a960255b45e08ef76c7bfa17f19a": "P04",
+    "6de6c012264defcfd3fa7e770c439bbf401c6371140c86ae11ee070be10ed62e": "P04",  # P05: P04 firmware, fixed kernel
 }
 STOCK_DTB3 = "754785b2757a57674cf939609b693a23097d3a66adad102c7027321b429e9610"
 

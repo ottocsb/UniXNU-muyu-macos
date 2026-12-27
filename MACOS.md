@@ -199,8 +199,28 @@ arm_vm_init.c:1378 Assertion failed: !kva_active || (ppte[i] == ARM_PTE_EMPTY) |
 
 PC 与 LR 均位于 `_arm_vm_page_granular_helper`。源码分析：fileset 的 `__PRELINK_TEXT` 段范围包住内核 `__TEXT`。`__TEXT` 先带连续页提示映射，`arm_vm_prot_finalize` 重设 `__PRELINK_TEXT` 保护时不带提示，两者不一致触发断言。UniXNU 文档记载其他 4 KiB 页设备有同样现象，用 `use_contiguous_hint=0` 解决。长按电源键后，12:53:19 恢复 adb，槽位仍为 a，系统启动完成，数据分区仍有原数据。
 
-## P04 关闭连续页提示（仅离线检查，尚未上机）
+## P04 关闭连续页提示（实机越过 P03 断言，停在 PAC 失败）
 
 内核与 P03 相同，只增加启动参数 `use_contiguous_hint=0`、`kt_fixed_zones=120`、`-no_slto_panic`。后两项沿用 sheng 的 macOS 配置，并非针对本次 panic。载荷参数在 platform-board.patch，固件参数在 muyu-macos-p04.patch，两者必须一致，检查器会核对。
 
 在 P03 补丁后应用 `patches/uefi/muyu-macos-p04.patch`，重编 firmware，再按 P03 命令生成载荷并打包为 muyu-p04.img，仍用 check-muyu-p03.py 检查。镜像 42647552 字节，SHA-256 为 c2fcf9d0e80aa68c74958931d0ea9397ad69a960255b45e08ef76c7bfa17f19a。固件模块仍为 99 个，仅 BdsDxe 有代码变化，PcdDxe 只有调试 ID 不同。载荷内核与 P03 逐字节相同，ramdisk 解压后与载荷一致，ParseKernel 返回成功。封印步骤只拒绝会改写内核代码的参数，不把启动参数计入摘要，P03 补丁注释中的相反说法有误。
+
+### P04 实机结果（2026-12-27 UTC）
+
+13:02:09 执行一次 `fastboot boot`，两步均为 OKAY。屏幕照片显示 XNU 完成 pmap、VM、zone 和调度器初始化，识别 8 个处理器，corecrypto 的 HMAC 与完整性自检为 PASSED，随后停在：
+
+```text
+PAC failure from kernel with IA key while branching to x8 at pc 0xfffffff00c220f9c
+```
+
+PC 位于 `IOService::_Dispatch`，目标是 `StateNotificationItemCreate_Impl`。指针用判别码 0xa2a5（成员函数指针）签名，却按 0xbcad（普通函数指针）验证。上游 clang 没有 `__builtin_load_member_function_pointer`，iig 生成的 `SimpleMemberFunctionCast` 走 union 回退分支，不会重签。UniXNU `31f0aed` 让内核代码改用 `OSMemberFunctionCast`。
+
+`scripts/check-pac-pairs.py` 扫描整个内核中签名后随即调用的指针，在 P04 内核上报告 87 处中有 81 处不匹配，全部在 iig 生成的分发函数里。它只能看到直线代码中的成对指令，通过不代表没有其他 PAC 问题。
+
+长按电源键后，13:07:21 恢复 adb，槽位 a，系统启动完成，数据分区仍有原数据。
+
+## P05 修正 iig 成员函数指针（仅离线检查，尚未上机）
+
+重建 iig 工具（UniXNU `31f0aed` 的 setup-toolchain.py 补丁），再从空目录全量重编内核。源码、启动参数和固件代码与 P04 相同，屏幕标记仍为 P04，用 XNU 版本行的编译时间区分。
+
+1090 条编译记录检查通过。check-pac-pairs.py 报告 0 处不匹配，但修正后的调用经过 `_ptmf2ptf`，不在它的可见范围内。因此另用反汇编核对：iig 分发函数中的 102 个转换点均以 0xa83d 签名，转换后按 0x4a27 验证并重签。镜像 SHA-256 为 6de6c012264defcfd3fa7e770c439bbf401c6371140c86ae11ee070be10ed62e，ramdisk 解压后与载荷一致，ParseKernel 返回成功。
