@@ -1,0 +1,14 @@
+A starting core reads cpu_ttep with its MMU and caches off (start.s, common_start). arm_vm_init wrote it with the caches on
+and nothing cleaned it to memory, so on the tablet the core loaded a zero TTBR1, looped on translation faults in the exception
+vectors, and Gunyah reset the tablet a minute or two later.
+
+diff --git a/osfmk/arm64/cpu.c b/osfmk/arm64/cpu.c
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -934,5 +934,6 @@
+ 
+ 		flush_dcache((vm_offset_t)&CpuDataEntries[cpu], sizeof(cpu_data_entry_t), FALSE);
+ 		flush_dcache((vm_offset_t)cpu_data_ptr, sizeof(cpu_data_t), FALSE);
++		flush_dcache((vm_offset_t)&cpu_ttep, sizeof(cpu_ttep), FALSE);
+ #if CONFIG_SPTM
+ 		/**

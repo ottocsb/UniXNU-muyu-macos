@@ -1,5 +1,5 @@
 diff --git a/board.toml b/board.toml
-index 5e91dd6..a652fcc 100644
+index 5e91dd6..114a374 100644
 --- a/board.toml
 +++ b/board.toml
 @@ -826,27 +826,53 @@ source = "device:dts/muyu.dts"
@@ -44,14 +44,14 @@ index 5e91dd6..a652fcc 100644
 +dram_size = "0xa80000000"            # both DRAM banks, as in dts/muyu-macos.dts
  kernel_args = ["debug=0x14e", "vc-text=1", "exec-log=1",
 -               "sheng-smp=0", "armcpu-spi-ipi=0", "msgbuf=4194304"]
-+               "sheng-smp=0", "armcpu-spi-ipi=0", "msgbuf=4194304",
++               "smp=1", "armcpu-spi-ipi=1", "msgbuf=4194304",
 +               # 4 KiB pages: the __PRELINK_TEXT lockdown spans the hinted kernel __TEXT (seen on P03).
 +               "use_contiguous_hint=0", "kt_fixed_zones=120", "-no_slto_panic",
 +               # Root from unixnu. A Data disk over 2 GiB has no RAM-only mode, so its writes go to the store at the end
 +               # of unixnu; data-reset=1 starts it over on every boot during bring-up.
 +               "muyu-source-storage=1", "native-ufs-smmu-takeover=1", "native-ufs-root=1", "muyu-root-partition=unixnu",
 +               "apfs-boot-shim=1", "data-persist=2", "data-reset=1",
-+               "log=1",               # the kernel log, in the last 32 MiB of unixnu
++               "log=1", "autoreset=240",   # the kernel log, in the last 32 MiB of unixnu; a test run ends by itself
 +               # Display on the UEFI framebuffer, drawn by the CPU until there is a GPU driver.
 +               "offline-mobile-graphics-load=1", "offline-legacy-register=1", "offline-legacy-gop=1", "offline-legacy-unit-scale=2",
 +               "offline-legacy-pm=1", "offline-legacy-validate=1", "offline-legacy-transfer=1", "offline-legacy-phase=4",
@@ -109,14 +109,15 @@ index a38df55..8709111 100644
  {
    if (storeMode () != 2 || !gStoreRegionBlocks || !src || !blocks || rel >= gStoreRegionBlocks ||
 diff --git a/patches/xnu-27/series-macos b/patches/xnu-27/series-macos
-index 06b1b61..5751934 100644
+index 06b1b61..0daf8fd 100644
 --- a/patches/xnu-27/series-macos
 +++ b/patches/xnu-27/series-macos
-@@ -1,3 +1,6 @@
+@@ -1,3 +1,7 @@
  muyu-console-clear.patch
 -device:patches/linux/reference-only.patch
 +device:patches/linux/no-exit-trace.patch
  native-stack-shift.patch
 +muyu-source-storage-start.patch
++muyu-cpu-start-ttep.patch
 +muyu-macos-launchd-compat.patch
 +zz-muyu-darwin26-spawnattr.patch

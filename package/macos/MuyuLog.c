@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: BSD-2-Clause-Patent
  * log=1: keeps the kernel message buffer on storage, for scripts/read-muyu-log.py. Every 250 ms the new text is appended to the
  * log window of NativeUfs, the last 32 MiB of the root partition (native_ufs_log_open refuses any other place).
+ * autoreset=<seconds>: restarts the tablet that long after the root is mounted, so that a test run ends by itself.
  * Window: block 0 the header {magic, text bytes, uptime in seconds}, then the text from the start of the boot. */
 #include <kern/clock.h>
 #include <kern/thread.h>
@@ -91,11 +92,30 @@ log_thread(void *parameter, wait_result_t result)
 	thread_terminate(current_thread());
 }
 
+static void
+reset_thread(void *seconds, wait_result_t result)
+{
+	(void)result;
+	for (uintptr_t left = (uintptr_t)seconds; left; --left) {
+		IOSleep(1000);
+	}
+	printf("muyu log: autoreset\n");
+	IOSleep(1000);   /* the line above reaches the log */
+	register uint64_t x0 __asm__("x0") = 0x84000009;   /* PSCI SYSTEM_RESET */
+	__asm__ volatile("smc #0" : "+r"(x0) :: "x1", "x2", "x3", "memory");
+	printf("muyu log: autoreset refused: %lld\n", (long long)x0);
+	thread_terminate(current_thread());
+}
+
 void
 muyu_log_start(void)
 {
-	unsigned enabled = 0;
+	unsigned enabled = 0, seconds = 0;
 	thread_t thread = NULL;
+	if (PE_parse_boot_argn("autoreset", &seconds, sizeof seconds) && seconds &&
+	    kernel_thread_start(reset_thread, (void *)(uintptr_t)seconds, &thread) == KERN_SUCCESS) {
+		thread_deallocate(thread);
+	}
 	if (PE_parse_boot_argn("log", &enabled, sizeof enabled) && enabled == 1 &&
 	    kernel_thread_start(log_thread, NULL, &thread) == KERN_SUCCESS) {
 		thread_deallocate(thread);

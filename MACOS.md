@@ -394,7 +394,7 @@ apply 前需先卸载 TWRP 的 `/data/user/0` 和 `/sdcard` 绑定挂载，否�
 
 17:30:43 执行一次 `fastboot boot`，两步均为 OKAY。用户看到进程号滚动，随后黑屏，然后自动回到 Android；没有照片。约 17:33 时 Android 已重新启动，因此 macOS 运行不超过两分多钟。Android 侧没有可读的崩溃记录。黑屏是否由 WindowServer 接管显示造成、重启由谁触发，都没有证据。
 
-## P12 日志保存（离线通过，未上机）
+## P12 日志保存（实机取回日志）
 
 - `package/macos/MuyuLog.c`（`log=1`）：每 250 ms 把内核消息缓冲的新增内容写入 NativeUfs 的日志窗口，先写正文再写头部。窗口是 unixnu 的最后 32 MiB（LBA 61941504..61949695），在原有 1 GiB 预留区内，与根镜像和 Data 存储不重叠。驱动同时登记了其下方 256 MiB 的导出区，本写入器不使用。
 - `scripts/read-muyu-log.py`：在 TWRP 中只读取回日志。
@@ -404,3 +404,35 @@ apply 前需先卸载 TWRP 的 `/data/user/0` 和 `/sdcard` 绑定挂载，否�
 其他改动只有固件参数与屏幕标记。编译记录 1090 条，PAC 0 处不匹配，354 个跳转落点正确，没有新增未定义符号，ParseKernel 成功。
 
 内核 SHA-256 为 33a599064b22825716e3f0b9a76a6672e953babeb6bf05a4f3d50274b1c938c2；镜像 56057856 字节，SHA-256 为 44fafef1acd5cc23d66bd2bcca0a0ada1318c3bef74551081052bd901da62f7a。
+
+### P12 实机结果（2026-12-27 UTC）与复位原因
+
+17:41:02 执行一次 `fastboot boot`，约 2 分 49 秒后 Android 重新启动。在 TWRP 中只读取回 131354 字节日志，时间为硬件计数器秒数：
+
+- 24.4 显示在 3200x2136 帧缓冲上启动；50.3 `Early boot complete`；en0 接入。
+- 66.8 起 WindowServer 打开显示，112.2 以 SIGABRT 退出，随后重启。没有任何画面提交。与 tb321fu 缺少 Metal 设备时的表现一致，但日志中没有直接写明原因。
+- 126.3 日志突然中断，没有 panic，也没有关机记录。
+
+复位原因的证据（均为 TWRP 只读读取）：
+
+- PMIC 复位历史：普通重启记为 HARD_RESET（已用一次 fastboot 重启对照），异常复位记为三次连续的 WARM_RESET，触发源都是 PS_HOLD，不是过温、欠压或 PMIC 看门狗。
+- `rawdump` 分区中有固件写下的小型转储。其中 Gunyah 日志反复记录 1、2、3、4、7 号核心的取指异常，地址都是 0xfffffff00bcc3200，即本内核异常向量表 0xfffffff00bcc3000 的同步异常入口，出错的物理页为 0。转储不带日期，只能确定来自向量表位于该地址的内核（P09 至 P12）。
+- 内核只读取 `smp`（默认 1），命令行中的 `sheng-smp=0` 从未生效，因此七个次核一直被启动。
+- 次核在关闭 MMU 时读取 `cpu_ttep`，而 XNU 从未把它写回内存，读到 0 后便陷入上述循环。tb321fu 记录过同一问题。
+
+## P13 单核对照（实机稳定）
+
+- 参数改为内核实际读取的 `smp=0`。其余 36 个参数均已核对，在内核中都有对应名称。
+- `patches/xnu-27/muyu-cpu-start-ttep.patch`：启动次核前把 `cpu_ttep` 写回内存（多核时才起作用）。
+- `MuyuLog.c` 新增 `autoreset=<秒>`：根文件系统挂载后计时，到时写一行日志，再用 PSCI SYSTEM_RESET 重启，测试不再需要人工按键。
+- 编译记录 1090 条，PAC 0 处不匹配，354 个跳转落点正确，没有新增未定义符号，ParseKernel 成功，载荷中其余文件与 P11 相同。
+
+内核 SHA-256 为 bc5ec367b77b71b6fa32b6dbdf17c5f5cf6880148132af0a793e536ed5879ee6；镜像为 8725307d0bbf0110c4c00a5967a705fa16be0c7c60ad5fc9cc907aaa95d57f2b。
+
+18:02:21 启动，运行到第 264 秒由 autoreset 重启。PMIC 历史没有新的 WARM_RESET，`rawdump` 内容未变，P11、P12 的异常复位不再出现。cpu1 至 cpu7 的服务一直处于忙状态，WindowServer 启动后没有打开显示。
+
+## P14 多核（实机稳定）
+
+同一内核，只把参数改为 `smp=1 armcpu-spi-ipi=1`。镜像 SHA-256 为 e1fe7ea6e9087d836bf57479fcbe66bf14cae1d1af5fa4c8f4e9052b38b41503。
+
+18:10:18 启动，运行到第 264 秒由 autoreset 重启，没有异常复位。WindowServer 每次打开显示约 30 秒后以 SIGABRT 退出并重启，没有画面提交。这与缺少 Metal 设备的表现一致，日志没有直接写明原因。下一步是 GPU 与 Metal 插件。

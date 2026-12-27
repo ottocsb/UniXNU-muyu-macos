@@ -2,5 +2,6 @@ muyu-console-clear.patch
 device:patches/linux/no-exit-trace.patch
 native-stack-shift.patch
 muyu-source-storage-start.patch
+muyu-cpu-start-ttep.patch
 muyu-macos-launchd-compat.patch
 zz-muyu-darwin26-spawnattr.patch
