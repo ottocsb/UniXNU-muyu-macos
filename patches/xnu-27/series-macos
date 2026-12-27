@@ -5,3 +5,5 @@ muyu-source-storage-start.patch
 muyu-cpu-start-ttep.patch
 muyu-macos-launchd-compat.patch
 zz-muyu-darwin26-spawnattr.patch
+muyu-block-descriptor.patch
+muyu-display-method-trace.patch

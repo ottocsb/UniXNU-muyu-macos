@@ -1,8 +1,28 @@
 diff --git a/board.toml b/board.toml
-index 5e91dd6..114a374 100644
+index 5e91dd6..6608aa0 100644
 --- a/board.toml
 +++ b/board.toml
-@@ -826,27 +826,53 @@ source = "device:dts/muyu.dts"
+@@ -154,8 +154,8 @@ firmware_zap = ["gen71100_zap.mbn", "gen71500_zap.mbn"]
+ firmware_source = "extracted from muyu /vendor/firmware (fw/gpu-firmware)"
+ 
+ [gpu.firmware_pins."gen71100_sqe.fw"]
+-bytes = 66036
+-sha256 = "b6df660d109504dbea5a266910b037a33d893a11c6de52f524a5fd112008c401"
++bytes = 67348
++sha256 = "eee95622aa1e487e96de55469a65c5642ce9b8c724f9da768c79fe54df760eff"
+ 
+ [gpu.firmware_pins."gen71100_gmu.bin"]
+ bytes = 80680
+@@ -163,7 +163,7 @@ sha256 = "435c7bac9a328b8a100df930b84b65b4d579e42be44785d0e60e3729291bb864"
+ 
+ [gpu.firmware_pins."gen71100_zap.mbn"]
+ bytes = 12088
+-sha256 = "463ba9b7d2e3f03ac0e6fa6358bf9c886c689b43af14face6a734bf289439fb4"
++sha256 = "5cc22e4ac7cb56cf6de079fb69f544b010e345f877d861dfa5a3c6eff3b72cf4"
+ 
+ # Reserved: the ADT needs a matching gmu-memory node and the UEFI memory map a matching
+ # "GMU Pool" entry (uke: 0xC8000000 / 32 MiB). Both are still to be added on this board.
+@@ -826,27 +826,56 @@ source = "device:dts/muyu.dts"
  
  # Experimental console only. Inherit macOS prelink, root UUIDs and volume list.
  [package.defconfig]
@@ -24,12 +44,13 @@ index 5e91dd6..114a374 100644
  
  [os_overrides."macos-27.3-26C5035r".components]
 -include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "GopFramebuffer"]
-+include = ["ArmDTPlatform", "ArmCpu", "VirtioMmioBlock", "VerifiedRoot", "ShengUfs", "RamBlock", "XnuPrelink", "DarwinBoot", "GopFramebuffer", "SoftwareAES"]
++include = ["ArmDTPlatform", "ArmCpu", "VirtioMmioBlock", "VerifiedRoot", "ShengUfs", "RamBlock", "XnuPrelink", "DarwinBoot", "GopFramebuffer", "SoftwareAES",
++           "Adreno740", "AdrenoMetal", "AdrenoFirmware", "AdrenoPM4", "ArmSmmu4K", "QcomGeniSpi", "ShengNovatekTouch"]
  
  [os_overrides."macos-27.3-26C5035r".kernel]
  # First pass builds the reference kernel without iPadOS driver archives.
 -archives = []
-+archives = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "build-libpthread-kernel.py", "component:ArmDTPlatform", "component:ArmCpu", "component:ShengUfs", "component:RamBlock", "build-sheng-source-storage.py --device kits/muyu/macos", "build-muyu-macos-display.py"]
++archives = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "build-libpthread-kernel.py", "component:ArmDTPlatform", "component:ArmCpu", "component:ShengUfs", "component:RamBlock", "build-sheng-source-storage.py --device kits/muyu/macos", "prepare-muyu-gmu.py", "component:Adreno740", "build-adreno740-kits.py", "build-adreno740-accelerator.py", "build-muyu-macos-display.py"]
  patch_series = ["arch:patches/xnu/series", "soc:patches/xnu-12377/series", "os:patches/xnu/series", "device:patches/xnu-27/series-macos"]
 -defconfig = "muyu-macos_defconfig"
 +defconfig = "muyu-macos-root_defconfig"
@@ -51,19 +72,21 @@ index 5e91dd6..114a374 100644
 +               # of unixnu; data-reset=1 starts it over on every boot during bring-up.
 +               "muyu-source-storage=1", "native-ufs-smmu-takeover=1", "native-ufs-root=1", "muyu-root-partition=unixnu",
 +               "apfs-boot-shim=1", "data-persist=2", "data-reset=1",
-+               "log=1", "autoreset=240",   # the kernel log, in the last 32 MiB of unixnu; a test run ends by itself
-+               # Display on the UEFI framebuffer, drawn by the CPU until there is a GPU driver.
++               "log=1", "autoreset=220",   # the kernel log, in the last 32 MiB of unixnu; a test run ends by itself
++               # Display on the UEFI framebuffer, frames are copied to it by the CPU.
 +               "offline-mobile-graphics-load=1", "offline-legacy-register=1", "offline-legacy-gop=1", "offline-legacy-unit-scale=2",
 +               "offline-legacy-pm=1", "offline-legacy-validate=1", "offline-legacy-transfer=1", "offline-legacy-phase=4",
-+               "offline-legacy-cpu-present=1", "fb-half=2", "vsync=60"]
++               "offline-legacy-cpu-present=1", "fb-half=2", "vsync=60",
++               # Adreno 735: power, firmware and rings, the Metal plugin of the GPU addon, frequency scaling.
++               "gpu-addon=1", "sheng-gpu-power=9", "sheng-gpu-metal=1", "sheng-gpu-dcvs=1", "sheng-gpu-owned-coherent=1", "muyu-touch-drv=1", "muyu-touch-test=1"]
 +root_policies = "{tree}/build/sheng-source-storage/root-policies.bin"
  volume = "MUYUESP"
 -size_mib = 94
-+size_mib = 160
++size_mib = 176
  loader = "firmware"
  native_cpu_owner = true
  panic_screen = true
-@@ -854,7 +880,8 @@ panic_screen = true
+@@ -854,7 +883,8 @@ panic_screen = true
  [os_overrides."macos-27.3-26C5035r".payload.adt]
  chip_id = "6050"
  ipad_identity = false
@@ -73,7 +96,7 @@ index 5e91dd6..114a374 100644
  tool = "scripts/make-muyu-adt.py"
  owned_memory_size = "0x180000000"
  owned_memory_outside_ranges = 64
-@@ -862,7 +889,13 @@ owned_memory_outside_reserved = ["0xc8000000:0x02000000", "0xff800000:0x00380000
+@@ -862,7 +892,13 @@ owned_memory_outside_reserved = ["0xc8000000:0x02000000", "0xff800000:0x00380000
  cpu_regs = "0,0x100,0x200,0x300,0x400,0x500,0x600,0x700"
  unique_chip_id = "required"
  
@@ -109,10 +132,10 @@ index a38df55..8709111 100644
  {
    if (storeMode () != 2 || !gStoreRegionBlocks || !src || !blocks || rel >= gStoreRegionBlocks ||
 diff --git a/patches/xnu-27/series-macos b/patches/xnu-27/series-macos
-index 06b1b61..0daf8fd 100644
+index 06b1b61..817fb48 100644
 --- a/patches/xnu-27/series-macos
 +++ b/patches/xnu-27/series-macos
-@@ -1,3 +1,7 @@
+@@ -1,3 +1,9 @@
  muyu-console-clear.patch
 -device:patches/linux/reference-only.patch
 +device:patches/linux/no-exit-trace.patch
@@ -121,3 +144,94 @@ index 06b1b61..0daf8fd 100644
 +muyu-cpu-start-ttep.patch
 +muyu-macos-launchd-compat.patch
 +zz-muyu-darwin26-spawnattr.patch
++muyu-block-descriptor.patch
++muyu-display-method-trace.patch
+diff --git a/scripts/data/muyu-gpu27-inputs.json b/scripts/data/muyu-gpu27-inputs.json
+index 0b3bfeb..9b91bce 100644
+--- a/scripts/data/muyu-gpu27-inputs.json
++++ b/scripts/data/muyu-gpu27-inputs.json
+@@ -418,8 +418,8 @@
+   "firmware": {
+     "sqe": {
+       "name": "gen71100_sqe.fw",
+-      "bytes": 66036,
+-      "sha256": "b6df660d109504dbea5a266910b037a33d893a11c6de52f524a5fd112008c401"
++      "bytes": 67348,
++      "sha256": "eee95622aa1e487e96de55469a65c5642ce9b8c724f9da768c79fe54df760eff"
+     },
+     "gmu": {
+       "name": "gen71100_gmu.bin",
+@@ -429,7 +429,7 @@
+     "zap": {
+       "name": "gen71100_zap.mbn",
+       "bytes": 12088,
+-      "sha256": "463ba9b7d2e3f03ac0e6fa6358bf9c886c689b43af14face6a734bf289439fb4"
++      "sha256": "5cc22e4ac7cb56cf6de079fb69f544b010e345f877d861dfa5a3c6eff3b72cf4"
+     }
+   },
+   "provenance": {
+diff --git a/scripts/patch-xnu-entry-probe.py b/scripts/patch-xnu-entry-probe.py
+index 3ed46c6..9dc22fc 100644
+--- a/scripts/patch-xnu-entry-probe.py
++++ b/scripts/patch-xnu-entry-probe.py
+@@ -277,7 +277,7 @@ def assemble_c(source, va, workdir, symbols, trace_frames=0):
+     # Optional: the board's panic shadow and its length word, so a heartbeat thread can print the
+     # message after the panic screen has parked the panicking CPU.
+     shadow = symbols.get('_uke_panic_shadow')
+-    if shadow is not None and any(base <= shadow and shadow + 1024 <= base + size for base, size, _, _ in SEGMENTS):
++    if shadow is not None and any(base <= shadow and shadow + 4096 <= base + size for base, size, _, _ in SEGMENTS):
+         definitions.append(f'-DPANIC_SHADOW={shadow:#x}UL')
+         length = symbols.get('_uke_panic_shadow_len')
+         if length is not None and length % 4 == 0 and any(base <= length and length + 4 <= base + size for base, size, _, _ in SEGMENTS):
+diff --git a/scripts/xnu-panic-screen.c b/scripts/xnu-panic-screen.c
+index c520860..2beb587 100644
+--- a/scripts/xnu-panic-screen.c
++++ b/scripts/xnu-panic-screen.c
+@@ -82,8 +82,19 @@ struct ctx {
+ #define PANIC_TRACE_FRAMES 0
+ #endif
+ 
++/* Test images, started from RAM: the message stays for 90 seconds, then PSCI SYSTEM_RESET returns to the installed system.
++ * An installed kernel must not have this, it would restart for ever. */
++#define PANIC_RESET_SECONDS 90
++
+ __attribute__((noreturn)) static void park (void)
+ {
++  unsigned long hz, start, now;
++  __asm__ volatile ("mrs %0, cntfrq_el0\n isb\n mrs %1, cntvct_el0" : "=r" (hz), "=r" (start));
++  do {
++    __asm__ volatile ("isb\n mrs %0, cntvct_el0" : "=r" (now));
++  } while (now - start < hz * PANIC_RESET_SECONDS);
++  register unsigned long x0 __asm__ ("x0") = 0x84000009;
++  __asm__ volatile ("smc #0" : "+r" (x0) :: "x1", "x2", "x3", "memory");
+   for (;;) {
+     __asm__ volatile ("wfe");
+   }
+@@ -95,7 +106,7 @@ static void put (struct ctx *g, u8 c)
+   u32 row, col, dy, dx;
+ 
+   /* The banner/shadow copy exists for boards that publish such a buffer (uke's
+-   * BootProgress). muyu publishes neither symbol, so the whole path is compiled
++   * BootProgress). muyu publishes a shadow only on macOS (MuyuLog.c); without it the path is compiled
+    * out: on 2026-11-06 the gate was entered with a stale pointer (0x...b50, a
+    * kernel stack address) and the byte store faulted inside this function, which
+    * repainted the screen with the renderer's own data abort and hid the real
+@@ -367,7 +378,7 @@ __attribute__((noreturn, used, section(".text.b_main"))) void panic_screen_main
+   }
+ #else
+   g.log = (u8 *)PANIC_SHADOW;
+-  g.logcap = 1024;
++  g.logcap = 4096;
+ #endif
+ #endif
+   /* Quiesce the ordinary console, then take the whole writable panel: the message
+@@ -420,6 +431,9 @@ __attribute__((noreturn, used, section(".text.b_main"))) void panic_screen_main
+   __asm__ volatile ("dsb sy");
+   /* First panic wins: a later one (another thread, or a fault inside this function)
+    * finds these two pixels and parks instead of repainting over this message. */
++#if UKE_PANIC_FLUSH && PANIC_SHADOW
++  ((void (*) (const char *))UKE_PANIC_FLUSH) ((const char *)PANIC_SHADOW);
++#endif
+   park ();
+ }
+ 

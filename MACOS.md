@@ -436,3 +436,41 @@ apply 前需先卸载 TWRP 的 `/data/user/0` 和 `/sdcard` 绑定挂载，否�
 同一内核，只把参数改为 `smp=1 armcpu-spi-ipi=1`。镜像 SHA-256 为 e1fe7ea6e9087d836bf57479fcbe66bf14cae1d1af5fa4c8f4e9052b38b41503。
 
 18:10:18 启动，运行到第 264 秒由 autoreset 重启，没有异常复位。WindowServer 每次打开显示约 30 秒后以 SIGABRT 退出并重启，没有画面提交。这与缺少 Metal 设备的表现一致，日志没有直接写明原因。下一步是 GPU 与 Metal 插件。
+
+## P15 至 P26：GPU、触摸与桌面
+
+### 来源与固定版本
+
+使用前逐仓审查了代码，未发现下载执行、外传数据或越界写盘的行为：NativeMetal 16b0bf51252e8b41ef8315dc8b70d90d4989138e、Adreno735 7e2d8cfa53145cc28b7f2b7047c2b51f3c84ddae、UniXNU-sm7675-common 00ade5a1c21e9cb62034636b4fcc127effd6567d、UniXNU-uke dca14dccc07bc9ef6378d0e81c895e709f5c6e55。IOHIDFamily 用苹果公开的 2238.120.5。GPU 固件取自本机 vendor 分区，SQE 与 ZAP 的哈希与旧记录不同，已按本机实测值更新 board.toml。固件、插件、着色器缓存和 SDK 头文件均不入库。
+
+### 改动
+
+- `board.toml`：加入 Adreno740、AdrenoMetal、AdrenoFirmware、AdrenoPM4、ArmSmmu4K、QcomGeniSpi、ShengNovatekTouch 组件；载荷 176 MiB。
+- `package/macos/GpuPowerProbe.cpp`：Adreno 735 上电。
+- `package/macos/MuyuTouch.cpp`（`muyu-touch-drv=1`）：把触摸屏作为绝对坐标鼠标接到原版 IOHIDDevice。单指为左键，双指为右键。`muyu-touch-test=1` 从同一路径注入两次点击，只用于测试。
+- `package/macos/MuyuLog.c`：panic 文字与消息缓冲写入日志窗口；每 30 秒存一张四分之一大小的截图；Gunyah 看门狗保证测试镜像在卡死时也会重启。`scripts/read-muyu-log.py` 取回日志、panic 和截图。写入范围仍是 unixnu 最后 32 MiB。
+- `scripts/xnu-panic-screen.c`：panic 画面停留 90 秒后重启。正式安装的内核不能带此行为和 `autoreset`，否则会循环重启。
+- `patches/xnu-27/muyu-block-descriptor.patch`：苹果 kext 的 block 描述符带签名，本内核的 `_Block_copy` 按未签名读取而 panic（P19、P20），读取前剥去签名。
+- `patches/xnu-27/muyu-display-method-trace.patch`：按选择子统计显示用户客户端的调用与失败，仅供诊断。
+- `scripts/build-muyu-macos-display.py`：编译共用显示驱动的一份副本，把固件上电声明从 `{1,0,0,1,1}` 改为 `{0,1,0,1,1}`。原因见 P25。UniXNU 主体未改。
+
+### 实机结果（均为 `fastboot boot`，未写 boot 分区）
+
+| 版本 | 结果 |
+|---|---|
+| P15 | panic：`wrong externalMethod for IOUserClient2022`，由诊断探针引起，已去掉 |
+| P17、P18 | GPU 上电，插件加载 |
+| P19、P20 | panic：block 描述符签名 |
+| P21 | 无 panic，GPU 挂起恢复 44 次 |
+| P22 | `sheng-gpu-owned-coherent=1` 后挂起为 0，进入 uid 501 用户会话 |
+| P23、P24 | 截图证明屏幕仍是控制台文字；WindowServer 的提交全部返回成功，但驱动一帧都没收到 |
+| P25 | 桌面显示，79 次提交全部通过校验 |
+| P26 | 注入点击后 Finder 窗口和苹果菜单依次打开 |
+
+P24 的原因：原版显示族的提交函数在 requested 状态字为 0 时丢弃画面并返回成功，而共用驱动只声明了 powered。uke、e5、diting 的记录中有同样现象。
+
+预编译着色器放入插件包的 `air-cache`，首次启动不再现场编译。P25 收集到 560 个新着色器，P26 的 Dock 因此约在第 115 秒出现，P25 是第 145 秒。
+
+P25 镜像 261e085fa7f5be7293ff10023ea00f6d8684f15b1aaa2adf7a3c47a313f5987c，内核 2ce651103a263467959b6cafe009749149c8829c41c4f20b263184c04d7aacce。P26 镜像 7b56f71dd72ff942aca25baf51d781a8dcc52869862d59857921dc372e6afdf6，内核 4f7f11dda45e8d2161de3a1b508fa019ed625fa7ee2d95219b78cca9d3b0f77a。
+
+未验证：手指触摸的方向与手感、Data 保留、显示休眠唤醒。没有密钥服务、Wi-Fi、音频、USB 和电池驱动。

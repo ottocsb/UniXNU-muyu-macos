@@ -1,0 +1,14 @@
+Apple's kexts are built with signed block descriptors; this kernel is not. Read both:
+_Block_copy of an IOHIDFamily block faulted on the signed pointer, seen on P20.
+
+--- a/libkern/libkern/Block_private.h
++++ b/libkern/libkern/Block_private.h
+@@ -440,6 +440,8 @@
+ 	uintptr_t disc = ptrauth_blend_discriminator(
+ 		&aBlock->descriptor, _Block_descriptor_ptrauth_discriminator);
+ 	return ptrauth_auth_data(aBlock->descriptor, ptrauth_key_asda, disc);
++#elif __has_feature(ptrauth_calls)
++	return ptrauth_strip(aBlock->descriptor, ptrauth_key_asda);
+ #else
+ 	return aBlock->descriptor;
+ #endif

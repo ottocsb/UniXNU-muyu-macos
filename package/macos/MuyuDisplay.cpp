@@ -23,10 +23,54 @@ extern "C" IOService *native_legacy_display_allocate(void);
 extern "C" void native_legacy_display_probe(void);
 extern "C" void native_legacy_display_late_probe(void);
 extern "C" void muyu_log_start(void);
+extern "C" void muyu_watchdog_start(void);
+extern "C" void muyu_log_screen(const volatile uint32_t *pixels, unsigned width, unsigned height, unsigned stride);
+extern "C" void muyu_touch_start(void);
+extern "C" void sheng_gpu_power_probe(void);   // gpu-power=9 brings the GPU up on its own thread
 
 static constexpr uint32_t kDotsPerInch = 344;   // 3200 x 2136 on 11.2 inches
 static bool registered;
 static uint32_t transfers, rejectedSwaps, framesSeen;
+
+// What the display's user clients call, by selector: calls, calls that returned, failures and the last error.
+extern "C" void muyu_set_display_method_trace(void (*observer)(IOUserClient *, uint32_t, uint32_t, bool));
+static struct {uint32_t calls, returned, failed, error;} methods[128];
+
+static void methodObserved(IOUserClient *client, uint32_t selector, uint32_t status, bool done) {
+    if (selector >= 128 || strcmp(client->getMetaClass()->getClassName(), "IOMobileFramebufferUserClient")) return;
+    auto &m = methods[selector];
+    OSIncrementAtomic(done ? &m.returned : &m.calls);
+    if (done && status) {
+        OSIncrementAtomic(&m.failed);
+        m.error = status;
+    }
+}
+
+extern "C" volatile uint32_t native_legacy_swapstat[16], native_legacy_formats[10], native_legacy_direct[14], native_legacy_panel_off;
+
+template <unsigned N> static void printCounters(const char *name, const volatile uint32_t (&values)[N]) {
+    char line[240];
+    int at = 0;
+    for (unsigned i = 0; i < N; ++i) at += snprintf(line + at, sizeof line - at, " %x", values[i]);
+    printf("muyu display: %s%s\n", name, line);
+}
+
+static void printMethods() {
+    printCounters("swaps", native_legacy_swapstat);
+    printCounters("formats", native_legacy_formats);
+    printCounters("direct", native_legacy_direct);
+    printf("muyu display: panel off %u\n", native_legacy_panel_off);
+    char line[900];
+    int at = 0;
+    for (unsigned i = 0; i < 128 && at < (int)sizeof line - 40; ++i) {
+        const auto &m = methods[i];
+        if (!m.calls) continue;
+        at += snprintf(line + at, sizeof line - at, " %u:%u", i, m.calls);
+        if (m.returned != m.calls) at += snprintf(line + at, sizeof line - at, "/%u", m.returned);
+        if (m.failed) at += snprintf(line + at, sizeof line - at, "!%u=%x", m.failed, m.error);
+    }
+    if (at) printf("muyu display: methods%s\n", line);
+}
 
 static bool loadFamily(const char *identifier) {
     const OSReturn status = OSKextLoadKextWithIdentifier(identifier);
@@ -44,6 +88,7 @@ static bool usableConsole(PE_Video &video) {
 // bsd_init, after IOMobileGraphicsFamily was loaded. A kext load holds the kext lock while it takes the class lock, and postModLoad
 // takes them the other way round, so the families load first and all three classes register in one pass on this thread.
 void native_legacy_display_probe(void) {
+    muyu_watchdog_start();
     static bool entered;
     if (entered) return;
     entered = true;
@@ -56,6 +101,7 @@ void native_legacy_display_probe(void) {
     const OSReturn status = OSMetaClass::postModLoad(handle);
     registered = status == kOSReturnSuccess;
     printf("muyu display: classes registered 0x%x\n", status);
+    muyu_set_display_method_trace(methodObserved);
 }
 
 static bool startOnResources(const char *name) {
@@ -89,6 +135,7 @@ static void servicesThread(void *, wait_result_t) {
         OSSafeReleaseNULL(all);
         if (strcmp(line, last)) printf("muyu display: %s\n", line);
         strlcpy(last, line, sizeof last);
+        printMethods();
     }
     thread_terminate(current_thread());
 }
@@ -149,11 +196,14 @@ void native_legacy_display_late_probe(void) {
     printf("muyu display: surface %u console %u nub %u started %u, %lux%lu\n", surface != nullptr, console, nub != nullptr, started,
            video.v_width, video.v_height);
     OSSafeReleaseNULL(surface);
+    muyu_touch_start();
+    sheng_gpu_power_probe();
 }
 
 // The display's hooks.
 extern "C" {
-bool native_legacy_gop_mapping_observed(IOService *, IOMemoryMap *, uint32_t, uint32_t) {
+bool native_legacy_gop_mapping_observed(IOService *, IOMemoryMap *map, uint32_t width, uint32_t height) {
+    muyu_log_screen(reinterpret_cast<const volatile uint32_t *>(map->getVirtualAddress()), width, height, unsigned(map->getLength() / height / 4));
     unsigned scale = 2;
     PE_parse_boot_argn("offline-legacy-unit-scale", &scale, sizeof scale);
     IORegistryEntry *chosen = IORegistryEntry::fromPath("/chosen", gIODTPlane);

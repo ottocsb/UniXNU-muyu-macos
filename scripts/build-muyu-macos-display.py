@@ -306,13 +306,40 @@ include.mkdir(parents=True, exist_ok=True)
 (include / 'network').unlink(missing_ok=True)
 (include / 'network').symlink_to(IONET)
 
-net, crypto = fixture('net-ether'), fixture('software-aes')
-require(len({a['kernelcache_sha256'] for a in (abi, net, crypto)}) == 1, 'Fixtures of one collection')
-compile_cpp(gop, display_obj, '-I', OUT)
+net, crypto, hid = fixture('net-ether'), fixture('software-aes'), fixture('hid-device')
+require(len({a['kernelcache_sha256'] for a in (abi, net, crypto, hid)}) == 1, 'Fixtures of one collection')
+# The swap submit of this family drops every frame, and reports success, until the *requested* word is set. The shared driver names only
+# the powered word, so this board compiles a copy that names both (the panel is already lit by the firmware).
+state = 'OriginalLegacyStateRequest request={1,0,0,1,1,{}};'
+require(gop.read_text().count(state) == 1, 'The firmware power announcement of the display driver')
+display_src = OUT / 'src' / gop.name
+display_src.parent.mkdir(exist_ok=True)
+display_src.write_text(gop.read_text().replace(state, 'OriginalLegacyStateRequest request={0,1,0,1,1,{}};'))
+compile_cpp(display_src, display_obj, '-I', OUT, '-I', gop.parent)
 compile_cpp(aes, aes_obj, '-DNATIVE_AES_DARWIN26=1')
 compile_cpp(KITS / 'MuyuEthernet.cpp', ethernet_obj, '-I', OUT / 'include', f'-DMUYU_ETHERNET_CONTROLLER_SIZE={net["instance_size"]}')
+# Touch: the panel driver of this board and an absolute mouse on IOHIDDevice.
+HID, GENI, NVT = ROOT / 'refer/IOHIDFamily', ROOT / 'drivers/QcomGeniSpi', ROOT / 'drivers/ShengNovatekTouch'
+for name, headers in (('hid', HID / 'IOHIDFamily'), ('hidsystem', HID / 'IOHIDSystem/IOKit/hidsystem')):
+    (include / name).unlink(missing_ok=True)
+    (include / name).symlink_to(headers)
+(include / 'graphics').mkdir(exist_ok=True)   # IOHIDTypes.h needs one type of IOGraphicsFamily
+(include / 'graphics/IOGraphicsTypes.h').write_text('#pragma once\n#include <IOKit/IOTypes.h>\ntypedef struct IOGPoint {SInt16 x, y;} IOGPoint;\n'
+    'typedef struct IOGSize {SInt16 width, height;} IOGSize;\ntypedef struct IOGBounds {SInt16 minx, maxx, miny, maxy;} IOGBounds;\n')
+# <HIDDriverKit/IOHIDDevice.h> is output of Apple's iig: .cache/HIDDriverKit is a copy from the macOS SDK's Kernel.framework.
+run(['python3', ROOT / 'scripts/gen-touch-firmware.py', Path(os.environ['UNIXNU_DEVICE']) / '.cache/firmware/muyu-touch/novatek_nt36532_o81_fw.bin'])
+touch_obj, novatek_obj = OUT / 'MuyuTouch.o', OUT / 'NativeNovatekTouch.o'
+compile_cpp(KITS / 'MuyuTouch.cpp', touch_obj, '-I', Path(os.environ['UNIXNU_DEVICE']) / '.cache', '-I', OUT / 'include', '-I', NVT, '-idirafter', ROOT / 'scripts/linux',
+            '-Wno-missing-designated-field-initializers')
+compile_cpp(NVT / 'NativeNovatekTouch.cpp', novatek_obj, '-I', GENI, '-I', ROOT / 'kits/muyu')
+TOUCH_C = [GENI / 'GeniSpi.c', NVT / 'NvtProtocol.c', NVT / 'NvtTouchCore.c', ROOT / 'build/native-touch/NvtFirmware.c']
+for source in TOUCH_C:
+    compile_kernel('osfmk/DEVELOPMENT/startup.o.json', source, OUT / f'{source.stem}.o', ['-mgeneral-regs-only', '-I', GENI])
 compile_cpp(KITS / 'MuyuDisplay.cpp', OUT / 'MuyuDisplay.o')
 compile_cpp(KITS / 'MuyuDisplaySurface.cpp', OUT / 'MuyuDisplaySurface.o')
+compile_cpp(KITS / 'GpuPowerProbe.cpp', OUT / 'GpuPowerProbe.o', '-Wno-error', '-I', ROOT / 'kits/muyu',
+            *(x for d in ('drivers/Adreno740', 'kits/ArmSmmu4K', 'kits/AdrenoFirmware', 'kits/AdrenoPM4', 'kits/Sm7675Platform', 'build/sheng-gmu',
+                          'build/sheng-gpu-smmu', 'build/adreno740/include') for x in ('-I', ROOT / d)))
 compile_kernel('osfmk/DEVELOPMENT/startup.o.json', KITS / 'MuyuDisplayAbsent.c', OUT / 'MuyuDisplayAbsent.o', ['-mgeneral-regs-only'])
 compile_kernel('bsd/DEVELOPMENT/kern_exec.o.json', KITS / 'MuyuLog.c', OUT / 'MuyuLog.o', ['-mgeneral-regs-only'])
 
@@ -321,6 +348,7 @@ bind(display_obj, 'NativeLegacyDisplay', abi, ('25IOMobileFramebufferLegacy',), 
 bind(aes_obj, 'NativeAES', crypto, ('19IOCryptoAccelerator', '16IOAESAccelerator'), bound)
 bind(ethernet_obj, 'MuyuEthernet', net, ('19IONetworkController', '20IOEthernetController', '15IONetworkMedium', '18IONetworkInterface',
                                          '19IOEthernetInterface', '13IOOutputQueue'), bound)
+bind(touch_obj, 'MuyuTouch', hid, ('11IOHIDDevice',), bound)
 slide = int(abi['collection_slide'], 16)
 for name, va in abi['bindings'].items():
     if name.startswith('_native_legacy_'):   # the surface code uses some of these
@@ -341,9 +369,9 @@ for stem, content in (('original-bindings', text), ('original-addresses', addres
 
 archive = OUT / 'libNativeLegacyDisplay.late.a'
 archive.unlink(missing_ok=True)
-run(['xcrun', 'ar', 'rcs', archive, *(keep_constructor(o) for o in (display_obj, aes_obj, ethernet_obj)),
-     *(OUT / f'{n}.o' for n in ('MuyuDisplay', 'MuyuDisplaySurface', 'MuyuDisplayAbsent', 'MuyuLog', 'original-bindings', 'original-addresses'))])
-sources = [*sorted(gop.parent.glob('*.h')), gop, aes, aes.with_name('OriginalAESABI.h'), *sorted(KITS.glob('Muyu*.c*')), *sorted(FIXTURES.glob('*.json'))]
+run(['xcrun', 'ar', 'rcs', archive, *(keep_constructor(o) for o in (display_obj, aes_obj, ethernet_obj, touch_obj, novatek_obj)), *(OUT / f'{c.stem}.o' for c in TOUCH_C),
+     *(OUT / f'{n}.o' for n in ('MuyuDisplay', 'MuyuDisplaySurface', 'GpuPowerProbe', 'MuyuDisplayAbsent', 'MuyuLog', 'original-bindings', 'original-addresses'))])
+sources = [*sorted(gop.parent.glob('*.h')), gop, aes, aes.with_name('OriginalAESABI.h'), *sorted(KITS.glob('*.c*')), *sorted(FIXTURES.glob('*.json'))]
 (OUT / 'build-report.json').write_text(json.dumps(dict(
     archive_sha256=sha(archive), kernelcache_sha256=abi['kernelcache_sha256'],
     source_sha256={str(p.relative_to(ROOT)): sha(p) for p in sources}, bindings={n: hex(v) for n, v in bound.items()}), indent=2) + '\n')

@@ -1,0 +1,39 @@
+An observer before and after the external methods of user clients, set by the display driver (MuyuDisplay.cpp).
+
+--- a/iokit/Kernel/IOUserClient.cpp
++++ b/iokit/Kernel/IOUserClient.cpp
+@@ -6680,11 +6680,24 @@
+ 	__atomic_store_n(&slot->seq, seq, __ATOMIC_RELEASE);
+ }
+ 
++// Diagnostic observer of the display driver; none unless it is set.
++using MuyuDisplayMethodTrace = void (*)(IOUserClient *, uint32_t, uint32_t, bool);
++static MuyuDisplayMethodTrace muyuDisplayMethodTrace;
++extern "C" __attribute__((noinline)) void
++muyu_set_display_method_trace(MuyuDisplayMethodTrace observer)
++{
++	__atomic_store_n(&muyuDisplayMethodTrace, observer, __ATOMIC_RELEASE);
++}
++
+ IOReturn
+ IOUserClient::callExternalMethod(uint32_t selector, IOExternalMethodArguments * args)
+ {
+ 	IOReturn ret;
+ 
++	MuyuDisplayMethodTrace observer = __atomic_load_n(&muyuDisplayMethodTrace, __ATOMIC_ACQUIRE);
++	if (observer) {
++		observer(this, selector, 0, false);
++	}
+ 	ipcEnter(defaultLocking ? (defaultLockingSingleThreadExternalMethod ? kIPCLockWrite : kIPCLockRead) : kIPCLockNone);
+ 	if (uc2022) {
+ 		ret = ((IOUserClient2022 *) this)->externalMethod(selector, (IOExternalMethodArgumentsOpaque *) args);
+@@ -6694,6 +6707,9 @@
+ 	ipcExit(defaultLocking ? (defaultLockingSingleThreadExternalMethod ? kIPCLockWrite : kIPCLockRead) : kIPCLockNone);
+ 	unixnu_note_uc_call(this, selector, args, ret);
+ 
++	if (observer) {
++		observer(this, selector, static_cast<uint32_t>(ret), true);
++	}
+ 	return ret;
+ }
+ 
