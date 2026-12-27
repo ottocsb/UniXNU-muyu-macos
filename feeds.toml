@@ -64,3 +64,12 @@ commit = "b5c542ab11c9341020e7ce4a008fe51d8c6d308c"
 name = "QcomIris"
 kind = "driver"
 local = "drivers/QcomIris"
+
+# The Adreno740 dependency lives below the repository root. Keep the
+# catalog revision and expose only the requested kit to the build tree.
+[[source]]
+name = "Sm8550Platform"
+kind = "kit"
+git = "https://github.com/UniXNU/UniXNU-sm8550-common.git"
+commit = "507be685956d29a7e0f256f44547b732618c5375"
+path = "kits/Sm8550Platform"

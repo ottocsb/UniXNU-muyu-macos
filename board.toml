@@ -829,7 +829,7 @@ source = "device:dts/muyu.dts"
 "macos-27.3-26C5035r" = "muyu-macos_defconfig"
 
 [os_overrides."macos-27.3-26C5035r"]
-remove = ["kernel.embedded_components", "gpu", "video"]
+remove = ["kernel.embedded_components", "gpu", "video", "bootimg"]
 
 [os_overrides."macos-27.3-26C5035r".components]
 include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "GopFramebuffer"]

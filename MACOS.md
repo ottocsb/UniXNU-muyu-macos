@@ -1,19 +1,38 @@
 # 小米平板 7 Pro 的 macOS 内核移植
 
-本分支只验证第一阶段的参考内核。默认系统仍为 iPadOS。使用同级 UniXNU（e839161d2405ef2fcb4bea26ba72e6203aabc1bf），在 WSL 的设备仓库根目录运行下列命令。
+设备为 muyu / SM8635。默认 iPadOS 仍使用 muyu-gpu_defconfig。macOS 27.3（26C5035r）采用 [官方 profile](https://unixnu.com/zh/porting/macos)，以 XNU 12377.121.6 兼容目标用户空间。以下步骤只构建内核，不生成可直接上机的系统。
 
-```sh
-python3 ../UniXNU/unixnu defconfig muyu-macos_defconfig -D . --os macos-27
-python3 ../UniXNU/unixnu tree -D . --os macos-27
-python3 ../UniXNU/unixnu kernel -D . --os macos-27
-# XNU 源码缓存就绪后可独立验证
-python3 scripts/check-muyu-macos.py --patches
+## WSL Ubuntu 24.04
+
+使用同级 UniXNU 提交 e839161d2405ef2fcb4bea26ba72e6203aabc1bf。所有仓库、缓存和输出均放在 WSL 原生文件系统。新检出时先设置以下环境，避免 Windows 的自动换行转换影响补丁与可执行脚本。已有缓存先检查本地更改和 git ls-files --eol，脚本不会重置工作树。
+
+```bash
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=false
+cd ../UniXNU
+git submodule update --init --recursive
+python3 scripts/linux/setup-toolchain.py --print-packages
+sudo python3 scripts/linux/setup-toolchain.py -j 8
+python3 scripts/linux/setup-toolchain.py --check
+cd ../muyu-macos
+JOBS=12 bash scripts/build-muyu-macos.sh
 ```
 
-实机通过 ADB 确认 muyu、SM8635、OS4.0.4.0.XOYCNXM，槽位 A。未读取分区内容。没有发现 unixnu 分区，不能沿用原仓库的持久化日志方案。
+官方安装器写入 /opt/unixnu-linux 和 /usr/bin 下的 xcrun、plutil、codesign。先检查同名程序。实测主机 Python 3.12.3、CMake 3.28.3、LLVM/Clang 18.1.3。为保留增量构建目录，本机分步执行安装脚本中的配方，使用相同的 LLVM 58c46bae21181fb4240cf964461bea738d96d50e 及 llvm-xnu-builtin-type.patch，构建交叉编译器时额外指定 LLVM_USE_LINKER=lld、CMAKE_CXX_FLAGS_RELEASE="-O1 -DNDEBUG" 和 Ninja -j14。链接内核使用 cctools-port 1030.6.3-ld64-956.6。
 
-构建预检通过，编译需要补齐 WSL 的 CMake、LLVM 开发包和 UniXNU 交叉工具链。补丁检查仅在临时索引中统一 CRLF 为 LF，不修改源码缓存。正式构建仍需验证换行处理。
+## 参考配置
 
-当前不含完整平台驱动归档。恢复 GPU 时需核对 Sm8550Platform 下的 ShengGmu.c、ShengGpuSmmu.c 和 ShengGmuCommandDb.c。还需验证固件、原厂 vendor_boot 模板、控制台输出、存储布局和 macOS Data 卷。不要使用 iPadOS 的分区参数或镜像启动。
+- arm64e、4 KiB CPU 页、macosx 内核目标。sheng 同时有 4 KiB 和 16 KiB 配置，uke 的 main 板文件默认是 iPadOS。这里沿用 muyu 的 4 KiB 参考路径。
+- 补丁依次为架构 105、SM7675 共享层 2、macOS 72、设备控制台 1。检查器对实际构建树的 XNU 运行临时索引检查，不再改写补丁换行。
+- 框架 schema 2 直接编译 dts/muyu.dts。临时 ADT 测试使用合成值，确认 Mac17,11 身份。dtc 报告 arm-io 和 interrupt-controller 的 unit_address_vs_reg 警告。DTS 初始范围从 0x80000000 开始，大小 2 GiB。6 GiB 是 DarwinBoot 请求值，只有历史 iPadOS 证据，需要当前固件最终内存图确认。
+- 最小配置关闭驱动归档与原生 UFS。macOS 不继承旧 bootimg 的 splash、initrd 地址和探针。Sm8550Platform 按官方提交显式选择 kits/Sm8550Platform，iPadOS 21 组件输入预检通过，尚未验证完整 GPU 链接或硬件。
+- 内核日志在 ../UniXNU/out/muyu/macos-27.3-26C5035r/muyu-macos/logs/。首次运行用 --skip-prelink 隔离原生链接。预链接输入可用下列命令单独获取。
 
-参考 [UniXNU 官方 macOS 配置](https://unixnu.com/zh/porting/macos)。
+```bash
+python3 ../UniXNU/unixnu ipsw -D . --os macos-27 fetch KernelCache DeviceTree
+```
+
+本机提取的 kernelcache.decompressed SHA-256 为 d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9，与 profile 一致。
+
+## 实机边界
+
+Windows ADB 只读复核 muyu、SM8635、OS4.0.4.0.XOYCNXM、槽位 A，未见 unixnu 分区。禁止复用历史 SHLOG 写盘方案和 userdata 回退路径。每次测试前重新核对设备及槽位。当前没有 macOS 实机启动证据。

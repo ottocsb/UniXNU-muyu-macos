@@ -9,6 +9,9 @@ commit = "e31e90a24c27ad6cbe981650d12a1a4124065b03"
 [source."IOStorageFamily"]
 commit = "7edb88fbae296fb7c8ce2f64e115e116e566d51c"
 
+[source."Sm8550Platform"]
+commit = "507be685956d29a7e0f256f44547b732618c5375"
+
 [source."corecrypto-2023"]
 commit = "11fba65b12d8830630e248dfa8344caf8b065f26"
 
