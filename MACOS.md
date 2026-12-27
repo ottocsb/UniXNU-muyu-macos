@@ -239,7 +239,7 @@ UUID 与 profile 的 macOS 系统卷一致（照片中首位字符不清晰）�
 
 下一步需要根文件系统。当前 Android 没有 unixnu 分区，可选 USB 外接盘（不改平板分区）或重新划分 userdata（有数据风险，需要用户另行授权）。
 
-## 内置存储双系统准备（2026-12-27，尚未改分区）
+## 内置存储双系统准备（2026-12-27，分区已建，见文末）
 
 用户选择内置存储，`unixnu` 定为 96 GiB。经用户同意，14:01:33 UTC 将第三方 TWRP 3.7.1_16-0-muyu（SHA-256 f2f6ca5ecc64f8fa34d96615103d473ce2351eb38e62dcde71992d42d16784ef）写入 recovery_a，覆盖官方 recovery。恢复时刷回 OS4.0.4.0.XOYCNXM 包内的 recovery.img（SHA-256 50db4514cd50cb4b8cc2b9c99aa76709ac20c0acc61266785eb6088cd3bb67f8）。TWRP 可启动，并能解密挂载 Android 17 的 /data。
 
@@ -324,3 +324,11 @@ userdata 边界与 Android 读出的 GPT 一致，主 GPT 的头和条目 CRC �
 在电脑上用驱动的 `RootLayout.h` 解析“计划中的新分区表 + 根镜像”，得到 unixnu 36783872..61949695，清单状态 0，3 个窗口和 3 个哈希表。新分区表只改 userdata 的结束位置并新增 unixnu，条目数从 32 扩到 128；ABL 是否接受 128 项尚未在本机验证。
 
 镜像 56008704 字节，SHA-256 为 005fbf39487e5ceab556268f9b87a7e6e2cb95431bf7aa03be1d977e9873e4eb，离线检查通过。unixnu 分区还不存在，此时启动只会报 `root partition missing`。已知缺口：`apfs-boot-shim` 需要的 `apfs_boot_util` 尚未提供，launchd 的挂载任务可能失败。
+
+## 分区结果（2026-12-27 UTC）
+
+用户授权后，在 TWRP 中亲自执行 `partition.py apply --size-gib 96`。F2FS 缩小、离线超级块、备份 GPT 和主 GPT 均通过脚本回读校验，随后独立读取的两份 GPT 也与计划逐字节一致。userdata 为 2961408..36783871（129.02 GiB），unixnu 为 36783872..61949695（96 GiB，sda33），其余 31 个分区不变。
+
+apply 前需先卸载 TWRP 的 `/data/user/0` 和 `/sdcard` 绑定挂载，否则脚本会在 F2FS 缩小后停在卸载 /data 这一步。
+
+重启 TWRP 后 `verify` 通过，/data 的文件数和占用与改动前相同。16:00:47 确认 Android 启动完成，槽位 a，/data 为 129G，说明 ABL 和 Android 都接受 128 项的 GPT。根镜像尚未写入 unixnu。
