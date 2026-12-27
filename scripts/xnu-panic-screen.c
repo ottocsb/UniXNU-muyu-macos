@@ -95,7 +95,7 @@ static void put (struct ctx *g, u8 c)
   u32 row, col, dy, dx;
 
   /* The banner/shadow copy exists for boards that publish such a buffer (uke's
-   * BootProgress). muyu publishes neither symbol, so the whole path is compiled
+   * BootProgress). muyu publishes a shadow only on macOS (MuyuLog.c); without it the path is compiled
    * out: on 2026-11-06 the gate was entered with a stale pointer (0x...b50, a
    * kernel stack address) and the byte store faulted inside this function, which
    * repainted the screen with the renderer's own data abort and hid the real
@@ -367,7 +367,7 @@ __attribute__((noreturn, used, section(".text.b_main"))) void panic_screen_main 
   }
 #else
   g.log = (u8 *)PANIC_SHADOW;
-  g.logcap = 1024;
+  g.logcap = 4096;
 #endif
 #endif
   /* Quiesce the ordinary console, then take the whole writable panel: the message
@@ -420,6 +420,9 @@ __attribute__((noreturn, used, section(".text.b_main"))) void panic_screen_main 
   __asm__ volatile ("dsb sy");
   /* First panic wins: a later one (another thread, or a fault inside this function)
    * finds these two pixels and parks instead of repainting over this message. */
+#if UKE_PANIC_FLUSH && PANIC_SHADOW
+  ((void (*) (const char *))UKE_PANIC_FLUSH) ((const char *)PANIC_SHADOW);
+#endif
   park ();
 }
 

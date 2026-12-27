@@ -33,6 +33,7 @@ static bool registered;
 static uint32_t transfers, rejectedSwaps, framesSeen;
 
 // What the display's user clients call, by selector: calls, calls that returned, failures and the last error.
+extern "C" unsigned muyu_test_seconds(void);
 extern "C" void muyu_set_display_method_trace(void (*observer)(IOUserClient *, uint32_t, uint32_t, bool));
 static struct {uint32_t calls, returned, failed, error;} methods[128];
 
@@ -101,7 +102,7 @@ void native_legacy_display_probe(void) {
     const OSReturn status = OSMetaClass::postModLoad(handle);
     registered = status == kOSReturnSuccess;
     printf("muyu display: classes registered 0x%x\n", status);
-    muyu_set_display_method_trace(methodObserved);
+    if (muyu_test_seconds()) muyu_set_display_method_trace(methodObserved);
 }
 
 static bool startOnResources(const char *name) {
@@ -135,7 +136,7 @@ static void servicesThread(void *, wait_result_t) {
         OSSafeReleaseNULL(all);
         if (strcmp(line, last)) printf("muyu display: %s\n", line);
         strlcpy(last, line, sizeof last);
-        printMethods();
+        if (muyu_test_seconds()) printMethods();
     }
     thread_terminate(current_thread());
 }

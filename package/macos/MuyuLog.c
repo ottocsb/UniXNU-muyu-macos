@@ -2,7 +2,8 @@
  * log=1: keeps the kernel message buffer on storage, for scripts/read-muyu-log.py. Every 250 ms the new text is appended to the
  * log window of NativeUfs, the last 32 MiB of the root partition (native_ufs_log_open refuses any other place).
  * autoreset=<seconds>: restarts the tablet that long after the root is mounted, so that a test run ends by itself.
- * The hypervisor's watchdog restarts it 60 s later at the latest, also from a hang or a panic.
+ * The hypervisor's watchdog restarts it 60 s later at the latest, also from a hang; a panic stays on the screen for 90 s. The pictures
+ * below are kept in such a run only. An installed system must not have it, it would restart for ever.
  * Window: block 0 the header {magic, text bytes, uptime in seconds}, then the text from the start of the boot. The last eight blocks
  * belong to a panic: its text as drawn on the screen (scripts/xnu-panic-screen.c), then the end of the message buffer. Below them are
  * the last twelve pictures of the screen at a quarter of its size, one every 30 s: a header block, then the pixels. */
@@ -28,6 +29,7 @@ extern void IOSleep(unsigned milliseconds);
 void muyu_log_start(void);
 void uke_panic_flush(const char *message);
 void muyu_watchdog_start(void);
+unsigned muyu_test_seconds(void);
 void muyu_log_screen(const volatile uint32_t *pixels, unsigned width, unsigned height, unsigned stride);
 
 struct log_header {
@@ -44,9 +46,23 @@ static char panic_blocks[PANIC_BLOCKS * BLOCK] __attribute__((aligned(4096)));
 static uint64_t panic_at;
 char uke_panic_shadow[BLOCK];   /* the panic screen copies its text here (patch-xnu-entry-probe.py finds both names) */
 
-/* Called by the panic screen with interrupts masked: takes no lock, and the UFS driver only polls from here on. */
-void
-uke_panic_flush(const char *message)
+unsigned
+muyu_test_seconds(void)
+{
+	unsigned seconds = 0;
+	return PE_parse_boot_argn("autoreset", &seconds, sizeof seconds) ? seconds : 0;
+}
+
+static long long
+system_reset(void)
+{
+	register uint64_t x0 __asm__("x0") = 0x84000009;   /* PSCI SYSTEM_RESET */
+	__asm__ volatile("smc #0" : "+r"(x0) :: "x1", "x2", "x3", "memory");
+	return (long long)x0;
+}
+
+static void
+save_panic(const char *message)
 {
 	if (!panic_at || !native_ufs_log_panic()) {
 		return;
@@ -58,6 +74,21 @@ uke_panic_flush(const char *message)
 		panic_blocks[BLOCK + i] = msgbufp->msg_bufc[at];
 	}
 	native_ufs_log_write(panic_at, PANIC_BLOCKS, panic_blocks);
+}
+
+/* Called by the panic screen with interrupts masked: takes no lock, and the UFS driver only polls from here on. */
+void
+uke_panic_flush(const char *message)
+{
+	save_panic(message);
+	if (muyu_test_seconds()) {
+		const uint64_t start = mach_absolute_time();
+		uint64_t ns = 0;
+		do {
+			absolutetime_to_nanoseconds(mach_absolute_time() - start, &ns);
+		} while (ns < 90000000000ull);
+		system_reset();
+	}
 }
 
 #define SHOTS 12u
@@ -76,7 +107,7 @@ muyu_log_screen(const volatile uint32_t *pixels, unsigned width, unsigned height
 	screen_width = width / 4;
 	screen_height = height / 4;
 	screen_stride = stride;
-	if ((uint64_t)screen_width * screen_height * 4 <= (SHOT_BLOCKS - 1) * BLOCK) {
+	if (muyu_test_seconds() && (uint64_t)screen_width * screen_height * 4 <= (SHOT_BLOCKS - 1) * BLOCK) {
 		screen = pixels;
 	}
 }
@@ -189,18 +220,17 @@ reset_thread(void *seconds, wait_result_t result)
 	}
 	printf("muyu log: autoreset\n");
 	IOSleep(1000);   /* the line above reaches the log */
-	register uint64_t x0 __asm__("x0") = 0x84000009;   /* PSCI SYSTEM_RESET */
-	__asm__ volatile("smc #0" : "+r"(x0) :: "x1", "x2", "x3", "memory");
-	printf("muyu log: autoreset refused: %lld\n", (long long)x0);
+	printf("muyu log: autoreset refused: %lld\n", system_reset());
 	thread_terminate(current_thread());
 }
 
 void
 muyu_log_start(void)
 {
-	unsigned enabled = 0, seconds = 0;
+	unsigned enabled = 0;
+	const unsigned seconds = muyu_test_seconds();
 	thread_t thread = NULL;
-	if (PE_parse_boot_argn("autoreset", &seconds, sizeof seconds) && seconds &&
+	if (seconds &&
 	    kernel_thread_start(reset_thread, (void *)(uintptr_t)seconds, &thread) == KERN_SUCCESS) {
 		thread_deallocate(thread);
 	}
@@ -235,9 +265,9 @@ watchdog_thread(void *seconds, wait_result_t result)
 void
 muyu_watchdog_start(void)
 {
-	unsigned seconds = 0;
+	const unsigned seconds = muyu_test_seconds();
 	thread_t thread = NULL;
-	if (!PE_parse_boot_argn("autoreset", &seconds, sizeof seconds) || !seconds || watchdog_call(6, 0, 0)) {
+	if (!seconds || watchdog_call(6, 0, 0)) {
 		return;
 	}
 	watchdog_call(5, 2, 0);

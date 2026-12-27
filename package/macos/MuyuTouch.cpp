@@ -77,16 +77,17 @@ static MuyuTouch *device;
 void native_touch_publish(const struct nvt_contact *contacts, unsigned count) {if (device) device->submit(contacts, count);}
 int native_touch_sink_ready(void) {return device != nullptr;}
 
-// muyu-touch-test=1: taps the Finder icon of the Dock, then the Apple menu, in panel coordinates, to see the desktop answer in the log's pictures.
+// muyu-touch-test=1: taps the Spotlight item of the menu bar, then S and A on the Accessibility Keyboard where it first opens, in panel
+// coordinates, to see the desktop answer in the log's pictures.
 static void testTaps() {
-    static constexpr nvt_contact taps[] = {{.x = 1981, .y = 913}, {.x = 495, .y = 19901}};
-    IOSleep(135000);
-    for (const nvt_contact &tap : taps) {
+    static constexpr struct {unsigned seconds; int x, y;} taps[] = {{135, 26480, 19901}, {15, 19812, 14194}, {2, 19050, 14194}};
+    for (const auto &tap : taps) {
+        IOSleep(tap.seconds * 1000);
         printf("muyu touch: test tap at %d,%d\n", tap.x, tap.y);
-        native_touch_publish(&tap, 1);
+        const nvt_contact finger = {.x = tap.x, .y = tap.y};
+        native_touch_publish(&finger, 1);
         IOSleep(80);
         native_touch_publish(nullptr, 0);
-        IOSleep(30000);
     }
 }
 

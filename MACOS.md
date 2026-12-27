@@ -473,4 +473,33 @@ P24 的原因：原版显示族的提交函数在 requested 状态字为 0 时�
 
 P25 镜像 261e085fa7f5be7293ff10023ea00f6d8684f15b1aaa2adf7a3c47a313f5987c，内核 2ce651103a263467959b6cafe009749149c8829c41c4f20b263184c04d7aacce。P26 镜像 7b56f71dd72ff942aca25baf51d781a8dcc52869862d59857921dc372e6afdf6，内核 4f7f11dda45e8d2161de3a1b508fa019ed625fa7ee2d95219b78cca9d3b0f77a。
 
-未验证：手指触摸的方向与手感、Data 保留、显示休眠唤醒。没有密钥服务、Wi-Fi、音频、USB 和电池驱动。
+未验证：手指触摸的方向与手感。没有密钥服务、Wi-Fi、音频、USB 和电池驱动。
+
+## P27 至 P36：安装前的测试
+
+P27 至 P32 每次运行约 16 分钟，之后 3 至 5 分钟，均由 `fastboot boot` 启动。
+
+- P27 去掉 `data-reset=1`：Data 保留了上次的内容。空闲 10 分钟后显示休眠，点击可唤醒，但停在要求密码的锁屏，而本机没有键盘。锁屏状态会写入 `com.apple.loginwindow` 的 `autoLoginUserScreenLocked`，重启并自动登录后仍是锁屏。
+- P28 在第 54 秒 panic：`Interrupts held disabled timed out: 744 us >= 625 us`。这是 DEVELOPMENT 内核的延迟检查，本内核按 iPhone 平台编译，上限为 500 us；源码中其他平台为 35 ms，抢占检查默认关闭。改用 `interrupt-masked-debug-mode=0 sched_preemption_disable_debug_mode=0`，此后 P29、P30 各跑满 16 分钟，没有 panic。
+- 上述运行都以强制复位结束，其中一次是 panic。之后在 Mac 上用 `fsck_apfs -n` 检查 Data，容器和卷均正常。
+- P29、P30 证实内核的 `kIOPMDriverAssertionPreventDisplaySleepBit` 不能阻止显示休眠，已删除。
+- `scripts/muyu-apfs-boot-util.c` 取代 UniXNU 的 apfs_boot_util 替换程序，在第 2 阶段写入两个初始设置：显示与系统不自动休眠、打开辅助功能键盘。文件已存在时不改动，用户可在系统设置中更改。编译方法与原替换程序相同，CDHash 追加到信任缓存。
+- P32：连续 11 分钟没有触摸，显示没有休眠，也没有锁屏。键盘没有出现：Assistive Control 已启动，但没有 `AssistiveControlType`，不开窗口。
+- P33：加上 `AssistiveControlType=2`（UniversalAccessCore 的 `UAVirtualKeyboardSetEnabled` 在不用停留点击时写入的值），键盘在桌面和锁屏上都出现。锁屏上输入密码解锁还没有试过。
+- P34：测试点击打开聚焦搜索，键盘上的 S 打进搜索框并得到结果；2 秒后的 A 只移动了指针，没有打出字，原因未查。
+- P36 与正式版 P35 只差 `autoreset=200`，沿用 P34 的 Data：第 115 秒的截图中桌面、程序坞和键盘都已出现，没有锁屏，没有 panic。
+- P35 镜像 f367b9e9b452e50ee3fff9fdaf4ba129b303f433c27913d5ba75dbecc04cf906，`boot_a` 内容 718f21722c970c80e2e6fdbcc7887e8959aff10373d09bffbfe342d242ea1e4a，内核与 P34、P36 逐字节相同。
+- 诊断功能（截图、方法统计、看门狗、panic 后 90 秒复位）只在有 `autoreset` 时启用，因此测试版与安装版是同一个内核。
+
+## 安装到 boot_a（尚未执行）
+
+系统镜像和 Data 已在 `unixnu`，独立启动只需再写 `boot_a`。`vbmeta`、`init_boot`、`vendor_boot`、`recovery_a`、`userdata` 都不改。
+
+1. 正式版的参数不含 `data-reset`、`autoreset`、`muyu-touch-test`。
+2. `scripts/make-boot-partition.py AVBTOOL IN OUT` 生成 96 MiB 的分区内容。`vbmeta` 把 `boot` 作链式分区，没有 AVB footer 的镜像即使在已解锁时也会被拒绝；`fastboot boot` 不检查这一点。
+3. 核对设备为 muyu、当前槽 a，核对镜像 SHA-256，然后 `fastboot flash boot_a`。
+4. 进入 TWRP（recovery_a，不依赖 boot_a），回读 `boot_a` 核对 SHA-256，再重启并断开电脑验证。
+
+恢复 Android：按住音量下和电源进入 fastboot，`fastboot flash boot_a` 写回同版本（OS4.0.4.0.XOYCNXM）的原厂 `boot.img`。写入前已确认它与本机 `boot_a` 逐字节相同，关键分区备份在三处且哈希一致。b 槽是空的，不能用来启动。
+
+工具打印的 `fastboot flash userdata` 会清除 Android 数据，不要执行。
