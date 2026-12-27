@@ -40,7 +40,7 @@ python3 ../UniXNU/unixnu ipsw -D . --os macos-27 fetch KernelCache DeviceTree
 
 ## 实机边界
 
-Windows ADB 只读复核 muyu、SM8635、OS4.0.4.0.XOYCNXM、槽位 A，未见 unixnu 分区。禁止复用历史 SHLOG 写盘方案和 userdata 回退路径。每次测试前重新核对设备及槽位。P03 已在实机进入 XNU 并输出启动日志，随后在早期内存初始化处 panic，尚未到达根文件系统。
+Windows ADB 只读复核 muyu、SM8635、OS4.0.4.0.XOYCNXM、槽位 A，未见 unixnu 分区。禁止复用历史 SHLOG 写盘方案和 userdata 回退路径。每次测试前重新核对设备及槽位。P03 已在实机进入 XNU 并输出启动日志，P05 已启动到等待根设备，尚无根文件系统，未进入用户空间。
 
 
 ## 原生链接结果
@@ -219,8 +219,22 @@ PC 位于 `IOService::_Dispatch`，目标是 `StateNotificationItemCreate_Impl`�
 
 长按电源键后，13:07:21 恢复 adb，槽位 a，系统启动完成，数据分区仍有原数据。
 
-## P05 修正 iig 成员函数指针（仅离线检查，尚未上机）
+## P05 修正 iig 成员函数指针（实机已到等待根设备）
 
 重建 iig 工具（UniXNU `31f0aed` 的 setup-toolchain.py 补丁），再从空目录全量重编内核。源码、启动参数和固件代码与 P04 相同，屏幕标记仍为 P04，用 XNU 版本行的编译时间区分。
 
 1090 条编译记录检查通过。check-pac-pairs.py 报告 0 处不匹配，但修正后的调用经过 `_ptmf2ptf`，不在它的可见范围内。因此另用反汇编核对：iig 分发函数中的 102 个转换点均以 0xa83d 签名，转换后按 0x4a27 验证并重签。镜像 SHA-256 为 6de6c012264defcfd3fa7e770c439bbf401c6371140c86ae11ee070be10ed62e，ramdisk 解压后与载荷一致，ParseKernel 返回成功。
+
+### P05 实机结果（2026-12-27 UTC）
+
+13:18:48 执行一次 `fastboot boot`，两步均为 OKAY。屏幕照片显示 AMFI、AppleCredentialManager、CoreAnalyticsHub、网络栈（lo0）、APFS 模块（apfs-3288.60.7）和 Apple System Policy 均完成加载，最后停在：
+
+```text
+Waiting on <dict ...>IOProviderClass = IOMedia, UUID = 84581E99-85BE-4957-AC53-2947E887B3E4
+```
+
+UUID 与 profile 的 macOS 系统卷一致（照片中首位字符不清晰）。镜像没有存储设备，停在此处符合预期。NVRAM 同步返回 0xe00002d8，原因是没有 NVRAM 控制器，未见它阻止启动。照片未拍到内核版本行，但已越过 P04 的故障点。
+
+用户重启后，13:26:27 确认 adb 已恢复，槽位 a，系统启动完成，数据分区仍有原数据。
+
+下一步需要根文件系统。当前 Android 没有 unixnu 分区，可选 USB 外接盘（不改平板分区）或重新划分 userdata（有数据风险，需要用户另行授权）。
