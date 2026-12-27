@@ -1,0 +1,44 @@
+Lockdown Mode sysctl of Darwin 26 (from UniXNU-sheng 1dea4c6) and a PID 1 backtrace.
+Without the sysctl launchd aborts after aidearlyboot, seen on P09.
+
+--- a/bsd/kern/lockdown_mode.c
++++ b/bsd/kern/lockdown_mode.c
+@@ -83,6 +83,17 @@
+ STARTUP(EARLY_BOOT, STARTUP_RANK_LAST, lockdown_mode_init);
+ #endif
+ 
++/* Darwin 26 libSystem queries this name for the initialized Lockdown Mode state. */
++static int
++sysctl_lockdown_mode_state_public SYSCTL_HANDLER_ARGS
++{
++#pragma unused(oidp, arg1, arg2)
++	int state = get_lockdown_mode_state();
++	return SYSCTL_OUT(req, &state, sizeof(state));
++}
++SYSCTL_PROC(_security_mac, OID_AUTO, lockdown_mode_state_public, CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_LOCKED,
++    0, 0, sysctl_lockdown_mode_state_public, "I", "Lockdown Mode state");
++
+ int
+ get_lockdown_mode_state(void)
+ {
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -2025,6 +2025,18 @@
+ 		prefix_str = prefix_str_buf;
+ 	}
+ 
++#if __arm64__
++	if (p == initproc && current_proc() == p) {
++		/* Where launchd stopped, while its thread is still current. */
++		uintptr_t frames[12];
++		struct backtrace_user_info info = BTUINFO_INIT;
++		unsigned int count = backtrace_user(frames, sizeof(frames) / sizeof(frames[0]), NULL, &info);
++		printf("PID 1 backtrace: %u frames, error %d\n", count, info.btui_error);
++		for (unsigned int i = 0; i < count; i++) {
++			printf("PID 1 #%02u: 0x%lx\n", i, (unsigned long)frames[i]);
++		}
++	}
++#endif
+ 	proc_crash_coredump(p);
+ 
+ 	sync(p, (void *)NULL, (int *)NULL);

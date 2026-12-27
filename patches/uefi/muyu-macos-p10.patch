@@ -1,0 +1,23 @@
+P10: screen marker only. Applies after muyu-macos-p09.patch.
+
+diff --git a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
+--- a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
++++ b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
+@@ -189,7 +189,7 @@
+ 
+   // End the probe here, before secondary storage initialization or boot selection.
+   gST->ConOut->ClearScreen (gST->ConOut);
+-  Print (L"MUYU UEFI P09  BDS AfterConsole\r\n");
++  Print (L"MUYU UEFI P10  BDS AfterConsole\r\n");
+   if ((GopProtocol != NULL) && (GopProtocol->Mode != NULL) &&
+       (GopProtocol->Mode->Info != NULL)) {
+     EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *Mode = GopProtocol->Mode;
+@@ -233,7 +233,7 @@
+     Print (L"Largest descriptor %lx bytes %lx (hex)\r\n", Base, EFI_PAGES_TO_SIZE (Pages));
+   }
+   Status = StartKernel ();
+-  Print (L"P09 stopped: %r\r\n", Status);
++  Print (L"P10 stopped: %r\r\n", Status);
+   Print (L"Cold reset in 30 seconds\r\n");
+   gBS->Stall (30000000);
+   gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);

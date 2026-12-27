@@ -347,9 +347,25 @@ apply 前需先卸载 TWRP 的 `/data/user/0` 和 `/sdcard` 绑定挂载，否�
 
 同时 disk2 反复报告 `device is not ready`。disk2 应为数据盘：NativeRamBlock 对超过 2 GiB 的种子没有纯内存模式，持久存储打开前写入一律返回未就绪。P08 小节中“数据卷只在内存中”的判断有误，不加 `data-persist` 时数据卷不可写。
 
-## P09 挂载替换程序与持久数据（离线通过，未上机）
+## P09 挂载替换程序与持久数据（实机越过数据卷初始化，launchd 随后中止）
 
 - `apfs-boot-shim=1`：用官方 `scripts/macos-boot-shims/apfs_boot_util.c` 替换。在 Mac 上以 macOS 27.0 SDK 编译为 arm64e，按 16384 页临时签名；再用 `addon-add-dir.py` 做成附加包，用 `trust-append-module.py` 把 CDHash 追加到信任缓存。载荷参数为 `--gpu-addon`，包内没有 GPU 插件。
 - `data-persist=2 data-reset=1`：数据写入 unixnu 末尾的窗口，LBA 41763999..61687551，在根镜像（止于 41081599）之后，并避开末尾 1 GiB 预留区。驱动对每条写命令再次核对窗口，窗口外一律拒绝。`data-reset=1` 使每次启动都从种子重新开始，调试稳定后去掉。
 
 固件应用 `patches/uefi/muyu-macos-p09.patch`，内核不变。镜像 56008704 字节，SHA-256 为 918cb7b1c2bc2b244798b59efd82d48079777601a27531898499c846989eb5a6，离线检查通过。
+
+### P09 首次实机结果（2026-12-27 UTC）
+
+16:38:48 执行一次 `fastboot boot`，两步均为 OKAY。mount-phase-1、mount-phase-2、init-with-data-volume、usermanagerd、xpcroleaccountd、init_featureflags、auearlyboot 等启动任务依次执行，运行到 aidearlyboot 后停在 `initproc exited -- exit reason namespace 2 subcode 0x6`，即 launchd 收到 SIGABRT。
+
+重启后 Android 启动完成，/data 占用与应用数不变，这是首次写 UFS 之后的检查。
+
+## P10 launchd 兼容（实机进入稳定运行）
+
+- `patches/xnu-27/muyu-macos-launchd-compat.patch`：新增 Darwin 26 libSystem 查询的 `security.mac.lockdown_mode_state_public`，并在 PID 1 异常退出时打印用户态调用栈。tb321fu 的记录中，缺少该接口时 launchd 停在相同位置。
+- `zz-muyu-darwin26-spawnattr.patch`：直接复用 iPadOS 分支的补丁，转换 Darwin 26 的 0x100 字节 posix_spawnattr。
+- iPadOS 分支的 47 位用户地址和 dyld fixup 补丁只针对 4 KiB 页，未采用。
+
+编译记录 1090 条，闭包 91，PAC 0 处不匹配，未定义符号与 P09 内核相同，ParseKernel 成功。固件只改屏幕标记。镜像 56008704 字节，SHA-256 为 05ef48e1c6fda074d84c651560c09f8a436036dccd8223386338cb86a5216711。
+
+16:46:17 执行一次 `fastboot boot`，两步均为 OKAY。launchd 不再中止，照片显示进程号到 758 时系统仍在运行，没有 panic。画面进入循环：seputil 反复启动并以 0 退出（本机没有 SEP）；另有 xpcproxy 反复以 0x4e00（退出码 78）结束，尚不知对应哪些服务。`Early boot complete` 和 WindowServer 的画面没有拍到。显示、输入和 GPU 驱动尚未接入。
