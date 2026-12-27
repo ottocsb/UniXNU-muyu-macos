@@ -106,6 +106,18 @@ DarwinBoot 源码版本 e27fa7b0708023282b7bc9850e2b913efe96b51c。入口仅注�
 - DarwinBoot 预期 rev 20000、ready 1，仅说明协议版本和入口指针符合预期。
 - Largest descriptor 为单个最大 EfiConventionalMemory 描述符的基址和字节数，均为十六进制。没有尝试分配内核窗口。DarwinBoot 可合并相邻范围，最终还需核对保留区和对齐要求。
 
+### P02 实机发送与返回记录（2026-12-27 UTC）
+
+Windows 与 WSL 核对镜像 SHA-256 一致。ADB 核实系统版本、槽位 A、电量 40%，Fastboot 复核 muyu、槽位 a、已解锁。只执行一次 RAM 临时启动。
+
+| 时间 | 主机观测 |
+| --- | --- |
+| 11:18:54 | `fastboot boot` 发送 2872 KB，Sending 和 Booting 均为 OKAY，合计 0.305 秒 |
+| 11:19:51 | 首次重新检测到 ADB device，距发送 57 秒 |
+| 11:19:56 | `sys.boot_completed=1`，仍为 muyu、SM8635、OS4.0.4.0.XOYCNXM、槽位 A、DTB 3 / DTBO 0，数据卷已挂载，电量 40% |
+
+本地证据为 `logs/p02-{pre,fastboot,time,boot,observation,return}.log`。主机日志不能确认屏显、复位原因或协议状态。待核对现场录像。未执行刷写、擦除、切槽或分区操作，未启动 XNU。
+
 ## 平台内核与 26C5035r 预链接
 
 平台配置使用官方 ArmDTPlatform、ArmCpu、内核 pthread 与源码 corecrypto。保持 UFS、GPU、显示归档和 RAM 块设备关闭。Linux ld64 在内核链接时要求解析 ArmCpu 的七个可选弱引用。此配置没有平台睡眠、PSCI 深度空闲和显示状态提供者，因此只在独立 ArmCpu 副本上关闭这两个可选入口。保留 GIC 和架构定时器。未验证实机中断、SMP 或休眠。
