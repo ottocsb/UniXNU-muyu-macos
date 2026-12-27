@@ -369,3 +369,23 @@ apply 前需先卸载 TWRP 的 `/data/user/0` 和 `/sdcard` 绑定挂载，否�
 编译记录 1090 条，闭包 91，PAC 0 处不匹配，未定义符号与 P09 内核相同，ParseKernel 成功。固件只改屏幕标记。镜像 56008704 字节，SHA-256 为 05ef48e1c6fda074d84c651560c09f8a436036dccd8223386338cb86a5216711。
 
 16:46:17 执行一次 `fastboot boot`，两步均为 OKAY。launchd 不再中止，照片显示进程号到 758 时系统仍在运行，没有 panic。画面进入循环：seputil 反复启动并以 0 退出（本机没有 SEP）；另有 xpcproxy 反复以 0x4e00（退出码 78）结束，尚不知对应哪些服务。`Early boot complete` 和 WindowServer 的画面没有拍到。显示、输入和 GPU 驱动尚未接入。
+
+## P11 显示、软件 AES 与 en0（离线通过，未上机）
+
+目标是让 WindowServer 打开显示。tb321fu 的记录表明，只加显示时 WindowServer 不会打开它：AppleImage4 会一直等待 IOAESAccelerator，WindowServer 还要等以太网地址生成的 TimeSync 时钟。因此三项一起接入。
+
+- `scripts/build-muyu-macos-display.py`：由 sheng 的 `build-gop-legacy-display-27.py` 裁剪，只构建 GopFramebuffer、SoftwareAES 和 en0，不含 sheng 的 HID、USB、Wi-Fi、蓝牙、音频、相机等部分。夹具在 `scripts/data/macos-27.3-26C5035r/`，只描述苹果 26C5035r 内核集合，不含设备地址。
+- `package/macos/MuyuDisplay.cpp`：先加载苹果驱动族，再一次性注册三个类，避免类注册与驱动加载互相等待；之后在 UEFI 帧缓冲上发布显示。像素密度 344 dpi，界面缩放 2。
+- `package/macos/MuyuEthernet.cpp`：不收发数据的 en0，只提供本地管理地址。`MuyuDisplayAbsent.c`：GPU、DPU、面板电源和背光尚未接入时的空实现。
+- GopFramebuffer 须使用 UniXNU 的 526b52c（与夹具同期），构建时加 `--local-module "driver:GopFramebuffer=<UniXNU>/drivers/GopFramebuffer"`；iPadOS 分支固定的旧版本不变。
+- 画面由 CPU 写入现有帧缓冲。没有 `dpu`、`dpu-scanout` 参数，存储驱动中为 SM8550 编写的 DPU 地址转换接管不会执行。存储写入范围与 P10 相同。
+
+离线检查：
+- NativeLegacyDisplay 483、NativeAES 285、MuyuEthernet 400 个虚表项的签名标识与苹果内核集合一致。
+- 在最终内核中逐个检查 354 个原函数跳转，落点均为对应的原函数；另有 5 个数据绑定，未逐项检查。
+- 编译记录 1090 条，闭包 91，PAC 0 处不匹配，没有新增未定义符号，ParseKernel 成功。
+- 载荷中的数据种子、信任缓存、根镜像哈希和挂载替换程序与 P10 逐字节一致，ADT 只有随机种子不同。固件变化的模块为 BdsDxe 与 PCD。
+
+内核 SHA-256 为 ffb87ff63ff7bcc3a0e4b19bc29fca06449b3fa9d8f2484fbdddce53dcffd481；镜像 56057856 字节，SHA-256 为 2324aad5ec04fe845468aa16e79f9d56f69a909e2ab198f0e1d60383fb17571c。
+
+预期：屏幕文字在 WindowServer 提交第一帧后停止更新。尚无 GPU 驱动，tb321fu 在同一阶段约 30 秒后因找不到 Metal 设备而中止 WindowServer，因此这一步不会出现可用桌面。

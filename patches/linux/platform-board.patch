@@ -1,8 +1,8 @@
 diff --git a/board.toml b/board.toml
-index 5e91dd6..2ae162f 100644
+index 5e91dd6..30fe2aa 100644
 --- a/board.toml
 +++ b/board.toml
-@@ -826,27 +826,44 @@ source = "device:dts/muyu.dts"
+@@ -826,27 +826,52 @@ source = "device:dts/muyu.dts"
  
  # Experimental console only. Inherit macOS prelink, root UUIDs and volume list.
  [package.defconfig]
@@ -11,7 +11,7 @@ index 5e91dd6..2ae162f 100644
  
  [os_overrides."macos-27.3-26C5035r"]
 -remove = ["kernel.embedded_components", "gpu", "video", "bootimg"]
-+remove = ["kernel.embedded_components", "gpu", "video", "bootimg.kernel_tail_probe", "bootimg.dtb_node"]
++remove = ["kernel.embedded_components.QcomIris", "gpu", "video", "bootimg.kernel_tail_probe", "bootimg.dtb_node"]
 +
 +[os_overrides."macos-27.3-26C5035r".device_tree]
 +source = "device:dts/muyu-macos.dts"
@@ -24,17 +24,21 @@ index 5e91dd6..2ae162f 100644
  
  [os_overrides."macos-27.3-26C5035r".components]
 -include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "GopFramebuffer"]
-+include = ["ArmDTPlatform", "ArmCpu", "VirtioMmioBlock", "VerifiedRoot", "ShengUfs", "RamBlock", "XnuPrelink", "DarwinBoot", "GopFramebuffer"]
++include = ["ArmDTPlatform", "ArmCpu", "VirtioMmioBlock", "VerifiedRoot", "ShengUfs", "RamBlock", "XnuPrelink", "DarwinBoot", "GopFramebuffer", "SoftwareAES"]
  
  [os_overrides."macos-27.3-26C5035r".kernel]
  # First pass builds the reference kernel without iPadOS driver archives.
 -archives = []
-+archives = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "build-libpthread-kernel.py", "component:ArmDTPlatform", "component:ArmCpu", "component:ShengUfs", "component:RamBlock", "build-sheng-source-storage.py --device kits/muyu/macos"]
++archives = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "build-libpthread-kernel.py", "component:ArmDTPlatform", "component:ArmCpu", "component:ShengUfs", "component:RamBlock", "build-sheng-source-storage.py --device kits/muyu/macos", "build-muyu-macos-display.py"]
  patch_series = ["arch:patches/xnu/series", "soc:patches/xnu-12377/series", "os:patches/xnu/series", "device:patches/xnu-27/series-macos"]
 -defconfig = "muyu-macos_defconfig"
 +defconfig = "muyu-macos-root_defconfig"
  config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
  
++[os_overrides."macos-27.3-26C5035r".kernel.embedded_components]
++GopFramebuffer = "build-muyu-macos-display.py"
++SoftwareAES = "build-muyu-macos-display.py"
++
  [os_overrides."macos-27.3-26C5035r".payload]
  title = "muyu macOS 27.3 console"
 +dram_size = "0xa80000000"            # both DRAM banks, as in dts/muyu-macos.dts
@@ -46,7 +50,11 @@ index 5e91dd6..2ae162f 100644
 +               # Root from unixnu. A Data disk over 2 GiB has no RAM-only mode, so its writes go to the store at the end
 +               # of unixnu; data-reset=1 starts it over on every boot during bring-up.
 +               "muyu-source-storage=1", "native-ufs-smmu-takeover=1", "native-ufs-root=1", "muyu-root-partition=unixnu",
-+               "apfs-boot-shim=1", "data-persist=2", "data-reset=1"]
++               "apfs-boot-shim=1", "data-persist=2", "data-reset=1",
++               # Display on the UEFI framebuffer, drawn by the CPU until there is a GPU driver.
++               "offline-mobile-graphics-load=1", "offline-legacy-register=1", "offline-legacy-gop=1", "offline-legacy-unit-scale=2",
++               "offline-legacy-pm=1", "offline-legacy-validate=1", "offline-legacy-transfer=1", "offline-legacy-phase=4",
++               "offline-legacy-cpu-present=1", "fb-half=2", "vsync=60"]
 +root_policies = "{tree}/build/sheng-source-storage/root-policies.bin"
  volume = "MUYUESP"
 -size_mib = 94
@@ -54,7 +62,7 @@ index 5e91dd6..2ae162f 100644
  loader = "firmware"
  native_cpu_owner = true
  panic_screen = true
-@@ -854,7 +871,8 @@ panic_screen = true
+@@ -854,7 +879,8 @@ panic_screen = true
  [os_overrides."macos-27.3-26C5035r".payload.adt]
  chip_id = "6050"
  ipad_identity = false
@@ -64,7 +72,7 @@ index 5e91dd6..2ae162f 100644
  tool = "scripts/make-muyu-adt.py"
  owned_memory_size = "0x180000000"
  owned_memory_outside_ranges = 64
-@@ -862,7 +880,13 @@ owned_memory_outside_reserved = ["0xc8000000:0x02000000", "0xff800000:0x00380000
+@@ -862,7 +888,13 @@ owned_memory_outside_reserved = ["0xc8000000:0x02000000", "0xff800000:0x00380000
  cpu_regs = "0,0x100,0x200,0x300,0x400,0x500,0x600,0x700"
  unique_chip_id = "required"
  
