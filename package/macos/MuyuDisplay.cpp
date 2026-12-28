@@ -236,7 +236,6 @@ void native_legacy_registration_observed(IOService *) {}
 void native_legacy_swap_stage(unsigned) {}
 void native_legacy_pm_observed(unsigned, IOReturn, unsigned long) {}
 void native_legacy_frame_colors_observed(const uint32_t *, const uint64_t *, uint64_t) {}
-void native_legacy_copy_timing_observed(uint64_t, uint64_t) {}
 void native_legacy_retirement_observed(IOService *) {}
 void native_legacy_vsync_observed(unsigned, unsigned) {}
 bool native_legacy_gpu_offer(void *, IOMemoryDescriptor *, uint64_t, uint32_t, uint32_t, uint32_t) {return false;}

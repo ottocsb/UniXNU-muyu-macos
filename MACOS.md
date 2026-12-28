@@ -491,6 +491,25 @@ P27 至 P32 每次运行约 16 分钟，之后 3 至 5 分钟，均由 `fastboot
 - P35 镜像 f367b9e9b452e50ee3fff9fdaf4ba129b303f433c27913d5ba75dbecc04cf906，`boot_a` 内容 718f21722c970c80e2e6fdbcc7887e8959aff10373d09bffbfe342d242ea1e4a，内核与 P34、P36 逐字节相同。
 - 诊断功能（截图、方法统计、看门狗、panic 后 90 秒复位）只在有 `autoreset` 时启用，因此测试版与安装版是同一个内核。
 
+## P37 诊断版（仅限临时启动）
+
+P35 的日志在下一次启动前从 TWRP 取回，最后写入时间为启动后 6798 秒，3275795 字节，SHA-256 为 `7bf93e7cc20c2f877ccaf82e2f45e6ad4cebcc6063c681daee72493b8ff64450`。未见 panic，窗口外接管和拒绝均为 0 页，前四次复制每次 27340800 字节。没有截图，无法据此判断前台操作。
+
+P37 沿用 P35 的 6 GiB 窗口、CPU 复制和持久化 Data。固件在 P35 后叠加 `patches/uefi/muyu-macos-p37.patch`，构建工作副本的 macOS `kernel_args` 在 `log=1` 后加入 `autoreset=180`。两处同时改，保留 `muyu-root-partition=unixnu`，不加 `data-reset`。安装配置不含此超时。工作区依次执行 `bash tools/firmware.sh`、`bash tools/root.sh`、`bash tools/image.sh 37`，打包脚本沿用 P36，只改输出文件名。镜像 SHA-256 为 `1e2502a5f01eebd38f04c03ed0a62eb359914abf37e47919746e34bd4ff76b91`，内核为 `083274bbc74cdc0dc5c6066259a489b03df77a4d44bb62fd6f5189adb8118c7f`。离线检查 91 个预链接条目，429 个绑定检查通过，6 对签名调用无错配。与 P36 比较，Data 种子、vroot、信任缓存与 GPU 附加包一致。
+
+- 内存沿用 UniXNU 的 `window-outside-memory-adoption.patch`。设备层 `patches/linux/muyu-outside-trace.patch` 记录最多 256 个事件，到接管阶段再打印。先看 `muyu outside` 的窗口、结果和 `dropped`，再核对 loader、reserved、candidate 和 aligned-span。DarwinBoot 的 `DarwinOutsideRangesEx` 用零填充未使用的表项，日志中的 `invalid [0x0,0x0)` 代表空槽。candidate 经过保留区扣除和整页对齐，最终接管数以 `memory outside the span` 为准。
+- 显示复用 GopFramebuffer 的 `native_legacy_copy_timing_observed`，测量包括写屏障。定时测试中日志线程每隔至少一秒汇总，按 CNTFRQ_EL0 换算微秒，`cps_x100` 除以 100 即每秒成功 CPU 复制次数。它不能直接衡量面板刷新或应用提交帧率。并发采样冲突计入 `missed`。空闲页每页 16 KiB，压缩页数为压缩前的逻辑页数。
+- 在设备仓库运行 `python3 scripts/summarize-muyu-macos.py ../logs/p37-kernel-device.log`。加 `--start 90 --end 120` 可按开机秒数筛选完全落在区间内的样本。均值按复制次数加权，空闲区间计入总时间。
+
+### P37 实机结果
+
+`fastboot boot` 临时启动，204.650 秒记录自动复位，日志写到 205 秒，456574 字节，SHA-256 为 `0a8688ab82fc59bc6f85a85b096c0ff8f13fb291038abeb92103fe599a020079`。没有 panic 记录。TWRP 取回日志后已确认 Android a 槽启动完成。未刷写，未重建 Data。
+
+- 21.856 秒，窗口为 `[0x8c1004000,0xa41004000)`。DarwinBoot 的 64 个槽中有 41 个空槽。窗口上方的 `[0xa41004000,0xb00000000)` 被拒绝，一段不足整页，另有一段被保留区 `[0xff800000,0xffb80000)` 切开。低地址 18 段合计 1319.375 MiB，高地址 4 段合计 934.016 MiB。
+- 对齐并把上界向下限制到窗口起点所在的映射块后，跨度为 `[0x80000000,0x8c0000000)`，即 33 GiB。日志为 `result=span-over-4GiB dropped=0`，22.282 秒确认接管 0 页、拒绝 0 页。当前实现为跨度中的每一页分配元数据。先验证单个连续地址区间，保留 4 GiB 限制，避免把两段 DRAM 之间的空洞计入。
+- 54、84 秒截图均为密码锁屏，未见屏幕键盘。53.83 秒起有触摸上报。95.74 秒面板状态为开，105.74 秒变为关，115、145、175 秒截图全黑。不能用本轮判断桌面交互性能。
+- 179 组样本共 401 次复制，无采样冲突，平均 86.437 ms，最长 160.053 ms。54 至 84 秒内的 29 个完整区间共 29.122 秒，217 次复制，平均 87.623 ms，最长 140.676 ms，每秒 7.45 次。单次平均耗时超过 30 帧目标的 33.33 ms 预算。该区间空闲页折合 54.8 至 169.4 MiB，压缩逻辑页 18057 至 60425。空闲页不包含全部可回收内存。
+
 ## 安装到 boot_a（尚未执行）
 
 系统镜像和 Data 已在 `unixnu`，独立启动只需再写 `boot_a`。`vbmeta`、`init_boot`、`vendor_boot`、`recovery_a`、`userdata` 都不改。

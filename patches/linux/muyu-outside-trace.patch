@@ -1,0 +1,114 @@
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -626,6 +626,38 @@
+ 	return true;
+ }
+ 
++/* The console is not ready during arm_vm_init. Keep values, never DT pointers. */
++static struct {
++	uint64_t base, end;
++	const char *reason;
++} muyu_runs[ARM_VM_OUTSIDE_RANGES * 4];
++static unsigned muyu_events, muyu_pairs_size, muyu_reserved_size;
++static const char *muyu_result = "disabled";
++
++static void
++muyu_record_run(uint64_t base, uint64_t end, const char *reason)
++{
++	unsigned i = muyu_events++;
++	if (i < sizeof(muyu_runs) / sizeof(muyu_runs[0])) {
++		muyu_runs[i].base = base;
++		muyu_runs[i].end = end;
++		muyu_runs[i].reason = reason;
++	}
++}
++
++void muyu_report_outside(void);
++void
++muyu_report_outside(void)
++{
++	unsigned limit = sizeof(muyu_runs) / sizeof(muyu_runs[0]);
++	printf("muyu outside: window=0x%llx+0x%llx dram=0x%llx+0x%llx pairs_bytes=%u kept_bytes=%u result=%s dropped=%u\n",
++	    (uint64_t)gPhysBase, (uint64_t)gPhysSize, (uint64_t)gDramBase, (uint64_t)gDramSize,
++	    muyu_pairs_size, muyu_reserved_size, muyu_result, muyu_events > limit ? muyu_events - limit : 0);
++	for (unsigned i = 0; i < MIN(muyu_events, limit); i++) {
++		printf("muyu outside: %s [0x%llx,0x%llx)\n", muyu_runs[i].reason, muyu_runs[i].base, muyu_runs[i].end);
++	}
++}
++
+ /* Add [base, end) to the table of runs, less the reserved ranges from `from` on. */
+ static void
+ arm_vm_outside_add(uint64_t base, uint64_t end, const uint8_t *reserved, unsigned int reserved_size, unsigned int from)
+@@ -636,6 +668,7 @@
+ 		if (r_end <= r_base || r_end <= base || r_base >= end) {
+ 			continue;
+ 		}
++		muyu_record_run(MAX(base, r_base), MIN(end, r_end), "reserved");
+ 		if (base < r_base) {
+ 			arm_vm_outside_add(base, r_base, reserved, reserved_size, i + 1);
+ 		}
+@@ -648,8 +681,10 @@
+ 	base = (base + PAGE_MASK) & ~((uint64_t)PAGE_MASK);
+ 	end &= ~((uint64_t)PAGE_MASK);
+ 	if (base >= end || arm_vm_outside_count >= ARM_VM_OUTSIDE_RANGES) {
++		muyu_record_run(base, end, base >= end ? "no-full-page" : "table-full");
+ 		return;
+ 	}
++	muyu_record_run(base, end, "candidate");
+ 	arm_vm_outside_table[arm_vm_outside_count].base = base;
+ 	arm_vm_outside_table[arm_vm_outside_count].end = end;
+ 	arm_vm_outside_count++;
+@@ -670,7 +705,11 @@
+ 	pmap_paddr_t low = ~(pmap_paddr_t)0, high = 0;
+ 
+ 	PE_parse_boot_argn("memory-outside", &wanted, sizeof(wanted));
+-	if (!wanted || SecureDTLookupEntry(NULL, "/chosen", &chosen) != kSuccess ||
++	if (!wanted) {
++		return;
++	}
++	muyu_result = "missing";
++	if (SecureDTLookupEntry(NULL, "/chosen", &chosen) != kSuccess ||
+ 	    SecureDTGetProperty(chosen, "darwinboot-memory-outside", (void const **)&pairs, &pairs_size) != kSuccess) {
+ 		return;
+ 	}
+@@ -678,8 +717,14 @@
+ 		reserved = NULL;
+ 		reserved_size = 0;
+ 	}
++	muyu_pairs_size = pairs_size;
++	muyu_reserved_size = reserved_size;
++	muyu_result = pairs_size ? "no-candidates" : "empty";
+ 	for (unsigned int i = 0; arm_vm_outside_pair(pairs, pairs_size, i, &base, &end); i++) {
+-		if (end <= base || base < gDramBase || end > gPhysBase || end - gDramBase > gDramSize) {
++		const char *reject = end <= base ? "invalid" : base < gDramBase ? "below-dram" :
++		    end > gPhysBase ? "not-below-window" : end - gDramBase > gDramSize ? "above-dram" : NULL;
++		muyu_record_run(base, end, reject ? reject : "loader");
++		if (reject) {
+ 			continue;
+ 		}
+ 		arm_vm_outside_add(base, end, reserved, reserved_size, 0);
+@@ -697,10 +742,13 @@
+ 		high = gPhysBase & ~((pmap_paddr_t)ARM_TT_TWIG_OFFMASK);
+ 	}
+ 	/* The aperture's addresses for the span come out of the kernel's address space: no more than 4 GiB of it. */
++	muyu_record_run(low, high, "aligned-span");
+ 	if (high <= low || high - low > ((pmap_paddr_t)4 << 30)) {
++		muyu_result = high <= low ? "empty-span" : "span-over-4GiB";
+ 		arm_vm_outside_count = 0;
+ 		return;
+ 	}
++	muyu_result = "accepted";
+ 	arm_vm_outside_base = low;
+ 	arm_vm_outside_end = high;
+ }
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -2339,6 +2339,8 @@
+ {
+ 	pmap_paddr_t base, end;
+ 	uint32_t adopted = 0, refused = 0;
++	extern void muyu_report_outside(void);
++	muyu_report_outside();
+ 
+ 	for (unsigned int i = 0; arm_vm_outside_range(i, &base, &end); i++) {
+ 		for (pmap_paddr_t pa = base; pa < end; pa += PAGE_SIZE) {

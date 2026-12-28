@@ -16,6 +16,8 @@
 #include <string.h>
 #include <sys/msgbuf.h>
 #include <sys/systm.h>
+#include <vm/vm_compressor_xnu.h>
+#include <vm/vm_page.h>
 
 #define BLOCK 4096u
 #define BATCH (16 * BLOCK)
@@ -156,6 +158,58 @@ take_new_text(char *to, unsigned room)
 	return n;
 }
 
+/* GopFramebuffer times successful CPU copies through the final store barrier
+ * with CNTPCT. Never block or print on the display path. */
+static struct copy_stats {
+	uint64_t ticks, peak, bytes;
+	unsigned frames;
+} copies;
+static unsigned missed;
+static bool sampling, busy;
+
+void native_legacy_copy_timing_observed(uint64_t ticks, uint64_t bytes);
+void
+native_legacy_copy_timing_observed(uint64_t ticks, uint64_t bytes)
+{
+	if (!__atomic_load_n(&sampling, __ATOMIC_RELAXED)) {
+		return;
+	}
+	if (__atomic_test_and_set(&busy, __ATOMIC_ACQUIRE)) {
+		__atomic_fetch_add(&missed, 1, __ATOMIC_RELAXED);
+		return;
+	}
+	copies.frames++;
+	copies.bytes += bytes;
+	copies.ticks += ticks;
+	if (ticks > copies.peak) {
+		copies.peak = ticks;
+	}
+	__atomic_clear(&busy, __ATOMIC_RELEASE);
+}
+
+static void
+report_copies(uint64_t ns, uint64_t hz)
+{
+	static uint64_t start;
+	if (!start) {
+		start = ns;
+		__atomic_store_n(&sampling, true, __ATOMIC_RELAXED);
+		return;
+	}
+	if (ns - start < 1000000000ull || __atomic_test_and_set(&busy, __ATOMIC_ACQUIRE)) {
+		return;
+	}
+	struct copy_stats s = copies;
+	copies = (struct copy_stats){0};
+	__atomic_clear(&busy, __ATOMIC_RELEASE);
+	unsigned lost = __atomic_exchange_n(&missed, 0, __ATOMIC_RELAXED);
+	uint64_t ms = (ns - start) / 1000000;
+	start = ns;
+	printf("muyu perf: ms=%llu copies=%u cps_x100=%llu avg_us=%llu max_us=%llu bytes=%llu missed=%u free_pages=%u compressed_pages=%u\n",
+	    ms, s.frames, s.frames * 100000ull / ms, s.frames ? s.ticks * 1000000 / hz / s.frames : 0,
+	    s.peak * 1000000 / hz, s.bytes, lost, vm_page_free_count, vm_compressor_pages_compressed());
+}
+
 static void
 log_thread(void *parameter, wait_result_t result)
 {
@@ -177,10 +231,16 @@ log_thread(void *parameter, wait_result_t result)
 	for (unsigned i = 0; i < SHOTS; ++i) {
 		native_ufs_log_write(blocks + i * SHOT_BLOCKS, 1, panic_blocks);
 	}
-	uint64_t ns = 0, next_shot = 0;
+	uint64_t ns = 0, next_shot = 0, hz = 0;
+	if (muyu_test_seconds()) {
+		__asm__ volatile("mrs %0, cntfrq_el0" : "=r"(hz));
+	}
 	printf("muyu log: %llu blocks at LBA %llu\n", blocks, first);
 	for (;;) {
 		absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
+		if (hz) {
+			report_copies(ns, hz);
+		}
 		if (screen && ns >= next_shot) {
 			next_shot = ns + 30000000000ull;
 			take_shot(ns / 1000000000ull);

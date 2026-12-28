@@ -135,10 +135,10 @@ index a38df55..8709111 100644
  {
    if (storeMode () != 2 || !gStoreRegionBlocks || !src || !blocks || rel >= gStoreRegionBlocks ||
 diff --git a/patches/xnu-27/series-macos b/patches/xnu-27/series-macos
-index 06b1b61..817fb48 100644
+index 06b1b61..a3fb053 100644
 --- a/patches/xnu-27/series-macos
 +++ b/patches/xnu-27/series-macos
-@@ -1,3 +1,9 @@
+@@ -1,3 +1,10 @@
  muyu-console-clear.patch
 -device:patches/linux/reference-only.patch
 +device:patches/linux/no-exit-trace.patch
@@ -149,6 +149,7 @@ index 06b1b61..817fb48 100644
 +zz-muyu-darwin26-spawnattr.patch
 +muyu-block-descriptor.patch
 +muyu-display-method-trace.patch
++device:patches/linux/muyu-outside-trace.patch
 diff --git a/scripts/data/muyu-gpu27-inputs.json b/scripts/data/muyu-gpu27-inputs.json
 index 0b3bfeb..9b91bce 100644
 --- a/scripts/data/muyu-gpu27-inputs.json

@@ -30,7 +30,7 @@ python3 ../UniXNU/scripts/porting-record.py check --device .   # 登记检查，
 python3 scripts/audit-27-config.py                             # iPadOS 配置检查
 ```
 
-`audit-27-config.py` 目前有一项已知 FAIL：4 个 macOS 补丁放在 `patches/xnu-27/`，但只列在 `series-macos`，没有列在 iPadOS 的 `series`。不要为了消除它把 macOS 补丁加进 `series`。
+配置检查按各系统声明的设备补丁清单核对目录覆盖范围，分别检查重复和缺失。macOS 专用补丁只放在 `series-macos`。
 
 单个主机测试直接运行脚本。以下 5 个不需要额外输入：
 

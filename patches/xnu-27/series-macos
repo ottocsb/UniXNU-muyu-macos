@@ -7,3 +7,4 @@ muyu-macos-launchd-compat.patch
 zz-muyu-darwin26-spawnattr.patch
 muyu-block-descriptor.patch
 muyu-display-method-trace.patch
+device:patches/linux/muyu-outside-trace.patch

@@ -237,17 +237,8 @@ def _resolve_layer(entry: str, board: dict) -> tuple[Path | None, str]:
     return None, f"unknown layer {layer!r}"
 
 
-def check_series(board: dict) -> None:
-    """The series is the only source of truth for what gets applied.
-
-    Each layer owns a directory. For the device layer, every patch in patches/xnu-27/
-    must be listed in its series. The format 2 resolver applies the explicit series order.
-    """
-    series_refs = board.get("kernel", {}).get("patch_series", [])
-    if not series_refs:
-        fail("kernel.patch_series", "empty")
-        return None
-
+def resolve_series(series_refs: list[str], board: dict, label: str) -> list[Path]:
+    """Check existence and duplicates within one build, allowing shared patches across builds."""
     total: list[Path] = []
     for ref in series_refs:
         path, why = _resolve_layer(ref, board)
@@ -270,30 +261,42 @@ def check_series(board: dict) -> None:
 
     dupes = sorted({p.name for p in total if total.count(p) > 1})
     if dupes:
-        fail("duplicate series entries", ", ".join(dupes) + " (patches.py raises on this)")
+        fail(f"{label} duplicate series entries", ", ".join(dupes) + " (patches.py raises on this)")
     else:
-        ok("applied patch set", f"{len(total)} patches, no duplicates")
+        ok(label, f"{len(total)} patches, no duplicates")
 
-    # Anything sitting next to the series but unlisted is never applied.
+    return total
+
+
+def check_series(board: dict) -> int | None:
+    refs = board.get("kernel", {}).get("patch_series", [])
+    if not refs:
+        fail("kernel.patch_series", "empty")
+        return None
+
+    # Keep the default build count separate for comparison with the framework resolver.
+    total = resolve_series(refs, board, "applied patch set")
     dev = ROOT / "patches/xnu-27"
     if not dev.is_dir():
         fail("patches/xnu-27/", "missing: the 27 line's device patch directory")
         return len(total)
-    listed = [ln for ln in _series_entries(dev / "series") if ":" not in ln] if (dev / "series").is_file() else []
-    on_disk = sorted(p.name for p in dev.glob("*.patch"))
-    if not (dev / "series").is_file():
-        fail("patches/xnu-27/series", "missing")
-    elif set(listed) != set(on_disk):
-        extra = [x for x in on_disk if x not in listed]
-        gone = [x for x in listed if x not in on_disk]
-        detail = []
-        if extra:
-            detail.append("on disk but not listed: " + ", ".join(extra))
-        if gone:
-            detail.append("listed but absent: " + ", ".join(gone))
-        fail("patches/xnu-27/series vs directory", "; ".join(detail))
+    covered = set(total)
+    for profile, override in board.get("os_overrides", {}).items():
+        override_refs = override.get("kernel", {}).get("patch_series")
+        if override_refs is None:
+            continue
+        # The other OS has its own framework pins. Only inspect its device layer here.
+        device_refs = [ref for ref in override_refs if ref.startswith("device:")]
+        if not device_refs:
+            fail(f"{profile} patch_series", "missing device layer")
+            continue
+        covered.update(resolve_series(device_refs, board, f"{profile} device patches"))
+
+    unlisted = sorted(p.name for p in dev.glob("*.patch") if p.resolve() not in covered)
+    if unlisted:
+        fail("patches/xnu-27/series vs directory", "on disk but not listed: " + ", ".join(unlisted))
     else:
-        ok("patches/xnu-27/series vs directory", f"{len(on_disk)} patches covered by the explicit series")
+        ok("patches/xnu-27/series vs directory", "all patches covered by declared device series")
     return len(total)
 
 
