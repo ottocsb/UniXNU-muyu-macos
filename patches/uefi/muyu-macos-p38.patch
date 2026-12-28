@@ -1,0 +1,29 @@
+--- a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
++++ b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
+@@ -27,7 +27,7 @@
+ #include <Protocol/SimpleFileSystem.h>
+ 
+ // Must equal kernel_args of the payload: the kernel sealing step vets that list.
+-#define KERNEL_ARGS  L"debug=0x14e vc-text=1 smp=1 armcpu-spi-ipi=1 msgbuf=4194304 use_contiguous_hint=0 interrupt-masked-debug-mode=0 sched_preemption_disable_debug_mode=0 kt_fixed_zones=120 -no_slto_panic muyu-source-storage=1 native-ufs-smmu-takeover=1 native-ufs-root=1 muyu-root-partition=unixnu apfs-boot-shim=1 data-persist=2 log=1 offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-phase=4 offline-legacy-cpu-present=1 fb-half=2 vsync=60 gpu-addon=1 sheng-gpu-power=9 sheng-gpu-metal=1 sheng-gpu-dcvs=1 sheng-gpu-owned-coherent=1 muyu-touch-drv=1"
++#define KERNEL_ARGS  L"debug=0x14e vc-text=1 smp=1 armcpu-spi-ipi=1 msgbuf=4194304 use_contiguous_hint=0 interrupt-masked-debug-mode=0 sched_preemption_disable_debug_mode=0 kt_fixed_zones=120 -no_slto_panic muyu-source-storage=1 native-ufs-smmu-takeover=1 native-ufs-root=1 muyu-root-partition=unixnu apfs-boot-shim=1 data-persist=2 log=1 autoreset=180 muyu-high-ram=1 offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-phase=4 offline-legacy-cpu-present=1 fb-half=2 vsync=60 gpu-addon=1 sheng-gpu-power=9 sheng-gpu-metal=1 sheng-gpu-dcvs=1 sheng-gpu-owned-coherent=1 muyu-touch-drv=1"
+ 
+ //
+ // Global Variables
+@@ -189,7 +189,7 @@
+ 
+   // End the probe here, before secondary storage initialization or boot selection.
+   gST->ConOut->ClearScreen (gST->ConOut);
+-  Print (L"MUYU UEFI P35  BDS AfterConsole\r\n");
++  Print (L"MUYU UEFI P38  BDS AfterConsole\r\n");
+   if ((GopProtocol != NULL) && (GopProtocol->Mode != NULL) &&
+       (GopProtocol->Mode->Info != NULL)) {
+     EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *Mode = GopProtocol->Mode;
+@@ -233,7 +233,7 @@
+     Print (L"Largest descriptor %lx bytes %lx (hex)\r\n", Base, EFI_PAGES_TO_SIZE (Pages));
+   }
+   Status = StartKernel ();
+-  Print (L"P35 stopped: %r\r\n", Status);
++  Print (L"P38 stopped: %r\r\n", Status);
+   Print (L"Cold reset in 30 seconds\r\n");
+   gBS->Stall (30000000);
+   gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);

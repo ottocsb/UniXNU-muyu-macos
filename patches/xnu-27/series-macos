@@ -8,3 +8,4 @@ zz-muyu-darwin26-spawnattr.patch
 muyu-block-descriptor.patch
 muyu-display-method-trace.patch
 device:patches/linux/muyu-outside-trace.patch
+device:patches/linux/muyu-high-ram.patch

@@ -1,0 +1,60 @@
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -691,6 +691,20 @@
+ }
+ 
+ /*
++ * muyu 12 GiB: these three runs below the main window are System RAM in
++ * recovery and free in DarwinBoot P37. Only narrow the current loader's
++ * offer. Never fill the holes or the partial twig next to the main window.
++ */
++static bool
++muyu_high_ram_run(uint64_t base, uint64_t end)
++{
++	return end <= (gPhysBase & ~((uint64_t)ARM_TT_TWIG_OFFMASK)) &&
++	       ((base >= 0x880000000ULL && end <= 0x8af900000ULL) ||
++	       (base >= 0x8b0000000ULL && end <= 0x8b7f00000ULL) ||
++	       (base >= 0x8b8100000ULL && end <= 0x8b9f00000ULL));
++}
++
++/*
+  * Read the loader's runs of free memory outside the span. Only memory below the span and inside the DRAM the
+  * device tree names counts: the page numbers of such pages lie between pmap_first_pnum and the page array.
+  */
+@@ -717,12 +731,17 @@
+ 		reserved = NULL;
+ 		reserved_size = 0;
+ 	}
++	uint32_t high_ram = 0;
++	PE_parse_boot_argn("muyu-high-ram", &high_ram, sizeof(high_ram));
+ 	muyu_pairs_size = pairs_size;
+ 	muyu_reserved_size = reserved_size;
+ 	muyu_result = pairs_size ? "no-candidates" : "empty";
+ 	for (unsigned int i = 0; arm_vm_outside_pair(pairs, pairs_size, i, &base, &end); i++) {
+ 		const char *reject = end <= base ? "invalid" : base < gDramBase ? "below-dram" :
+ 		    end > gPhysBase ? "not-below-window" : end - gDramBase > gDramSize ? "above-dram" : NULL;
++		if (!reject && high_ram == 1 && !muyu_high_ram_run(base, end)) {
++			reject = "outside-high-ram";
++		}
+ 		muyu_record_run(base, end, reject ? reject : "loader");
+ 		if (reject) {
+ 			continue;
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -2343,6 +2343,7 @@
+ 	muyu_report_outside();
+ 
+ 	for (unsigned int i = 0; arm_vm_outside_range(i, &base, &end); i++) {
++		const uint32_t prior_adopted = adopted, prior_refused = refused;
+ 		for (pmap_paddr_t pa = base; pa < end; pa += PAGE_SIZE) {
+ 			const ppnum_t pn = (ppnum_t)atop(pa);
+ 
+@@ -2360,6 +2361,8 @@
+ 			vm_page_create_canonical(pn);
+ 			adopted++;
+ 		}
++		printf("muyu outside: run [0x%llx,0x%llx) adopted=%u refused=%u\n",
++		    (uint64_t)base, (uint64_t)end, adopted - prior_adopted, refused - prior_refused);
+ 	}
+ 	if (adopted != 0) {
+ 		uint64_t bytes = ptoa_64(adopted);

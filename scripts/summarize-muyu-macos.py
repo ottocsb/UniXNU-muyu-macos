@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause-Patent
-"""Summarize P37 kernel diagnostics. Times are kernel uptime, in seconds."""
+"""Summarize P37 and later kernel diagnostics. Times are kernel uptime, in seconds."""
 import argparse
 from pathlib import Path
 import re
@@ -9,6 +9,10 @@ PERF = re.compile(
     r"\[\s*(\d+\.\d+)\]: .*?muyu perf: ms=(\d+) copies=(\d+) cps_x100=\d+ "
     r"avg_us=(\d+) max_us=(\d+) bytes=(\d+) missed=(\d+) free_pages=(\d+) compressed_pages=(\d+)"
 )
+BOOT = re.compile(r"vm_page_bootstrap: (\d+) free pages, (\d+) wired pages")
+TOTAL = re.compile(r"memory outside the span: (\d+) pages adopted, (\d+) refused")
+COUNTS = re.compile(r" adopted=(\d+) refused=(\d+)")
+PAGE = 16384  # muyu-macos-root
 RUN = re.compile(r"muyu outside: ([\w-]+) \[0x([\da-f]+),0x([\da-f]+)\)")
 
 
@@ -16,7 +20,13 @@ def summarize(lines, start, end):
     samples = []
     candidates = []
     unused = 0
+    bootstrap = total = None
+    runs = []
     for line in lines:
+        if match := BOOT.search(line):
+            bootstrap = sum(map(int, match.groups()))
+        if match := TOTAL.search(line):
+            total = tuple(map(int, match.groups()))
         if "muyu outside: window=" in line or "memory outside the span:" in line:
             print(line.strip())
         if run := RUN.search(line):
@@ -24,6 +34,15 @@ def summarize(lines, start, end):
             lo, hi = int(lo, 16), int(hi, 16)
             if reason == "invalid" and lo == hi == 0:
                 unused += 1
+            elif reason == "run":
+                counts = COUNTS.match(line, run.end())
+                if not counts:
+                    raise SystemExit("Incomplete adoption record")
+                adopted, refused = map(int, counts.groups())
+                if (adopted + refused) * PAGE != hi - lo:
+                    raise SystemExit(f"Page count mismatch for {run[0]}")
+                runs.append((lo, hi, adopted, refused))
+                print(run[0] + counts[0])
             else:
                 print(run[0])
             if reason == "candidate":
@@ -36,8 +55,17 @@ def summarize(lines, start, end):
                 samples.append(row)
     print(f"unused slots={unused} candidate runs={len(candidates)} "
           f"before span check={sum(hi-lo for lo, hi in candidates) / 2**20:.2f} MiB")
+    if runs:
+        if [(lo, hi) for lo, hi, _, _ in runs] != candidates:
+            raise SystemExit("Adoption ranges differ from candidates")
+        if (sum(r[2] for r in runs), sum(r[3] for r in runs)) != total:
+            raise SystemExit("Per-run page counts differ from adoption summary")
+    if total is not None:
+        print(f"adopted={total[0]*PAGE/2**20:.2f} MiB refused={total[1]*PAGE/2**20:.2f} MiB")
+        if bootstrap is not None:
+            print(f"bootstrap + adopted={(bootstrap+total[0])*PAGE/2**30:.4f} GiB")
     if not samples:
-        raise SystemExit("No complete P37 copy intervals in the requested range")
+        raise SystemExit("No complete copy intervals in the requested range")
     ms, frames, avg, peak, sizes, lost, free, compressed = zip(*samples)
     seconds = sum(ms) / 1000
     count = sum(frames)
