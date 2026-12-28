@@ -4,7 +4,7 @@
  }
  
  /*
-+ * muyu 12 GiB: these three runs below the main window are System RAM in
++ * muyu 12 GiB: the first three runs below the window are System RAM in
 + * recovery and free in DarwinBoot P37. Only narrow the current loader's
 + * offer. Never fill the holes or the partial twig next to the main window.
 + */
@@ -21,19 +21,38 @@
   * Read the loader's runs of free memory outside the span. Only memory below the span and inside the DRAM the
   * device tree names counts: the page numbers of such pages lie between pmap_first_pnum and the page array.
   */
-@@ -717,12 +731,17 @@
+@@ -717,12 +731,36 @@
  		reserved = NULL;
  		reserved_size = 0;
  	}
 +	uint32_t high_ram = 0;
 +	PE_parse_boot_argn("muyu-high-ram", &high_ram, sizeof(high_ram));
++	const uint64_t floor = 0x96c000000ULL;
++	if (high_ram == 2) {
++		/* DarwinBoot can auto-size a span with exclusions. Only use the
++		 * additional range with a fixed 6 GiB window at the tested floor. */
++		uint32_t automatic = 1;
++		PE_parse_boot_argn("window-auto", &automatic, sizeof(automatic));
++		if (automatic || gPhysSize != 0x180000000ULL ||
++		    (gPhysBase & ~((uint64_t)ARM_TT_TWIG_OFFMASK)) != floor) {
++			muyu_result = "unexpected-window";
++			return;
++		}
++	}
  	muyu_pairs_size = pairs_size;
  	muyu_reserved_size = reserved_size;
  	muyu_result = pairs_size ? "no-candidates" : "empty";
  	for (unsigned int i = 0; arm_vm_outside_pair(pairs, pairs_size, i, &base, &end); i++) {
  		const char *reject = end <= base ? "invalid" : base < gDramBase ? "below-dram" :
  		    end > gPhysBase ? "not-below-window" : end - gDramBase > gDramSize ? "above-dram" : NULL;
-+		if (!reject && high_ram == 1 && !muyu_high_ram_run(base, end)) {
++		if (!reject && high_ram == 2 && base >= 0x8c0000000ULL && base < floor) {
++			/* The former window is contiguous System RAM. The last partial
++			 * twig belongs to the main mapping, even when offered as free. */
++			if (end > floor) {
++				muyu_record_run(floor, end, "window-twig");
++				end = floor;
++			}
++		} else if (!reject && high_ram && !muyu_high_ram_run(base, end)) {
 +			reject = "outside-high-ram";
 +		}
  		muyu_record_run(base, end, reject ? reject : "loader");

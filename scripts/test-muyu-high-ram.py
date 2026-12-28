@@ -22,7 +22,7 @@ typedef int DTEntry;
 static uint64_t gPhysBase = 0x8c1004000, gPhysSize = 6ULL << 30;
 static uint64_t gDramBase = 0x80000000, gDramSize = 0xa80000000;
 static struct { uint64_t base, end; } arm_vm_outside_table[64];
-static unsigned arm_vm_outside_count, mode;
+static unsigned arm_vm_outside_count, mode, auto_size;
 static uint64_t arm_vm_outside_base, arm_vm_outside_end;
 static uint64_t offers[64][2] = {
     {0x80000000, 0x1200000},
@@ -33,7 +33,11 @@ static uint64_t offers[64][2] = {
     {0xa41004000, 0xbeffc000},
 };
 static uint64_t kept[2];
-#define PE_parse_boot_argn(key, dst, len) do { if (!strcmp(key, "muyu-high-ram")) *dst = mode; } while (0)
+static void PE_parse_boot_argn(const char *key, uint32_t *dst, unsigned length) {
+    assert(length == sizeof(*dst));
+    if (!strcmp(key, "muyu-high-ram")) *dst = mode;
+    if (!strcmp(key, "window-auto")) *dst = auto_size;
+}
 #define SecureDTLookupEntry(parent, name, entry) (*(entry) = 0)
 static int SecureDTGetProperty(int node, const char *key, const void **dest, unsigned *size) {
     if (strstr(key, "-kept")) {
@@ -73,6 +77,37 @@ int main(void) {
     assert(arm_vm_outside_table[0].end == kept[0]);
     assert(arm_vm_outside_table[1].base == kept[0] + kept[1]);
 
+    /* P39 retains the original three runs and clips the fourth before
+     * alignment. Unoffered pages and the final partial twig stay out. */
+    memset(kept, 0, sizeof(kept));
+    mode = 2;
+    check("unexpected-window", 0);
+    gPhysBase = 0x96d004000;
+    offers[4][1] = gPhysBase - offers[4][0];
+    offers[5][0] = gPhysBase + gPhysSize;
+    offers[5][1] = 0xb00000000 - offers[5][0];
+    auto_size = 1;
+    check("unexpected-window", 0);
+    auto_size = 0;
+    gPhysSize += 0x200000;
+    check("unexpected-window", 0);
+    gPhysSize = 6ULL << 30;
+    check("accepted", 4);
+    assert(arm_vm_outside_end == 0x96c000000);
+    assert(arm_vm_outside_table[3].base == 0x8c0000000);
+    assert(arm_vm_outside_table[3].end == 0x96c000000);
+    offers[4][1] = 0x8000000;
+    check("accepted", 4);
+    assert(arm_vm_outside_table[3].end == 0x8c8000000);
+    kept[0] = 0x8c0010000;
+    kept[1] = 0x4000;
+    check("accepted", 5);
+    assert(arm_vm_outside_table[3].end == kept[0]);
+    assert(arm_vm_outside_table[4].base == kept[0] + kept[1]);
+    offers[4][0] -= 0x4000;
+    check("accepted", 3); /* crosses the gap below the fourth run */
+    mode = 1;
+    gPhysBase = 0x8c1004000;
     memset(offers, 0, sizeof(offers));
     memset(kept, 0, sizeof(kept));
     check("no-candidates", 0);

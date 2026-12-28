@@ -22,6 +22,7 @@ def summarize(lines, start, end):
     unused = 0
     bootstrap = total = None
     runs = []
+    span = None
     for line in lines:
         if match := BOOT.search(line):
             bootstrap = sum(map(int, match.groups()))
@@ -45,6 +46,8 @@ def summarize(lines, start, end):
                 print(run[0] + counts[0])
             else:
                 print(run[0])
+            if reason == "aligned-span":
+                span = lo, hi
             if reason == "candidate":
                 candidates.append((lo, hi))
         if match := PERF.search(line):
@@ -55,7 +58,16 @@ def summarize(lines, start, end):
                 samples.append(row)
     print(f"unused slots={unused} candidate runs={len(candidates)} "
           f"before span check={sum(hi-lo for lo, hi in candidates) / 2**20:.2f} MiB")
+    if total and total[0] and not runs:
+        raise SystemExit("Missing per-run adoption records")
     if runs:
+        if not span or not 0 < span[1] - span[0] <= 4 * 2**30:
+            raise SystemExit("Missing or invalid adoption span")
+        last = span[0]
+        for lo, hi, _, _ in sorted(runs):
+            if lo % PAGE or hi % PAGE or not last <= lo < hi <= span[1]:
+                raise SystemExit("Unaligned, overlapping or out-of-span adoption range")
+            last = hi
         if [(lo, hi) for lo, hi, _, _ in runs] != candidates:
             raise SystemExit("Adoption ranges differ from candidates")
         if (sum(r[2] for r in runs), sum(r[3] for r in runs)) != total:
