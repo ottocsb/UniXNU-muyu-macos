@@ -72,7 +72,7 @@ bash tools/image.sh N       # 载荷、镜像 stock/muyu-pN.img 与离线检查�
 - `patches/linux/platform-board.patch`：macOS 构建实际读取 `../tools/platform`，它对 `board.toml` 等文件的改动以此补丁保存。改了工作副本要重新生成此补丁，并同步 `package/macos/` 和 `scripts/`。
 - `package/macos/`：macOS 专用驱动。`MuyuDisplay.cpp` 接入显示族，`MuyuTouch.cpp` 把触摸变成绝对坐标鼠标，`GpuPowerProbe.cpp` 给 GPU 上电，`MuyuLog.c` 写日志与诊断。
 - `scripts/build-muyu-macos-display.py`：编译框架显示驱动的一份副本，替换电源状态声明并接入设备侧 `MuyuHalfRow.h`，保留 UniXNU 原文件。
-- `scripts/muyu-apfs-boot-util.c`：启动时的挂载替换程序，首次写入不休眠和屏幕键盘设置，P40 起锁屏启动时修复对应账户的键盘偏好。
+- `scripts/muyu-apfs-boot-util.c`：启动时的挂载替换程序，首次写入不休眠和屏幕键盘设置，P40 起锁屏启动时修复对应账户的键盘偏好。P44 首次将简体中文设为首选语言，保留后续手动修改。
 - 框架显示、存储、GPU 驱动的源码在 `../UniXNU` 与 `feeds.toml` 指定的仓库，不在这里。macOS 使用的固定版本以 MACOS.md 的 P15 至 P26 一节为准，与 `feeds.toml` 的 iPadOS 版本不同。
 
 ## macOS 线容易出错的地方

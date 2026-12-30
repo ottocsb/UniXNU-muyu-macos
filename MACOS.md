@@ -664,6 +664,26 @@ clang++-18 -std=c++17 -O2 -Wall -Wextra -Werror -IUniXNU/drivers/GopFramebuffer 
 
 用户实机反馈（2026-12-30）：P43 的操作流畅度明显优于此前体验过的版本。后续以 P43 作为交互体验对照，实际显示帧率与面板刷新率仍需分别测量。
 
+## P44 首选简体中文与显示分段计时（临时启动）
+
+沿用 P43 的平台补丁、辅助线程和 GPU 时间戳，固件从 P35 应用 `patches/uefi/muyu-macos-p44.patch`。P44 仍用原 Data，未替换系统卷。内核 SHA-256 为 `d3d246f669ba0368e426420a16a23156d8152c770e1e57622c2297a460a12413`，镜像为 `25760dc630b52f4b6f1af48f05b80c27f844497573d02ff25f131b3c79107ea0`。
+
+### 语言
+
+`scripts/muyu-apfs-boot-util.c` 第 2 阶段在系统和自动登录账户的 Library/Preferences 目录处理 `.GlobalPreferences.plist`，把 `zh-Hans-CN` 放到 AppleLanguages 首位，保留其余语言顺序。保留 AppleLocale、时区、输入法、登录策略和其他键。若原有文件损坏、属主不符或有多个硬链接则跳过。成功后在各目录分别创建 `.muyu-zh-Hans-v1` 标记，之后可以在系统设置中自行切换。用于登录窗口的系统域与用户域分别处理。
+
+原有 macOS 构建可继续用 Xcode 链接 CoreFoundation 并运行 `python3 scripts/test-muyu-keyboard.py`。P44 测试镜像在 Linux 使用 Clang、Zig 0.14.1 的 Darwin 头文件和 libSystem 接口、CoreFoundation 最小接口声明与 ld64.lld-18 交叉构建 arm64 可执行文件。逐页校验临时签名后用 `trust-append-module.py` 追加启动程序的 CDHash，用 `addon-add-dir.py` 替换 P40 附加包中的 `bootshim/apfs_boot_util`。比较 704 项，只有这一项改变。
+
+### 计时
+
+全帧半精度路径在取得 CPU 映射、调用 flush_dcache64 和释放映射的前后读单调时钟。日志线程每秒记录样本数和三项累计微秒数。`scripts/summarize-muyu-macos.py` 按完成的映射次数报告均值，旧日志仍可用。转换和写入耗时沿用原计数器。
+
+### P44 实机结果
+
+第 55 秒已显示简体中文系统设置，第 85 秒菜单、日期和设置均为中文，第 176 秒应用程序面板为中文。未单独验证登录窗口。日志 582871 字节，SHA-256 为 `e7b41d6688ea2f7d4c079d4332d55762118c5f09873cf40e2c4bef89de760280`。第 205.164 秒定时复位，未见 panic。
+
+第 85 至 205 秒，370 次映射与 370 次画面复制及显示完成相符。映射平均 0.101 ms，缓存维护 14.347 ms，转换和写入 12.387 ms，解除映射 0.641 ms，传输到完成合计平均 27.496 ms。下一步保持完整的缓存维护范围和转换前的同步，验证并行分段处理。
+
 ## 安装到 boot_a（尚未执行）
 
 系统镜像和 Data 已在 `unixnu`，独立启动只需再写 `boot_a`。`vbmeta`、`init_boot`、`vendor_boot`、`recovery_a`、`userdata` 都不改。

@@ -316,6 +316,22 @@ display_src = OUT / 'src' / gop.name
 display_src.parent.mkdir(exist_ok=True)
 display = gop.read_text().replace(state, 'OriginalLegacyStateRequest request={0,1,0,1,1,{}};')
 # Keep the upstream mapping, bounds checks, transfer barrier and completion path.
+# Split the source preparation cost out of the native full-frame path.
+def insert_once(text, needle, addition, before=False):
+    require(text.count(needle) == 1, 'Unexpected display timing site: ' + needle)
+    return text.replace(needle, addition + needle if before else needle + addition)
+
+
+display = insert_once(display, '        IOMemoryMap *source=memory->map(kIOMapAnywhere|kIOMapReadOnly|kIOMapCopybackCache);',
+                      '        const uint64_t muyuMapStart=nowUs();\n', before=True)
+display = insert_once(display, '        flush_dcache64((addr64_t)source->getVirtualAddress(),(unsigned)source->getLength(),false);',
+                      '        const uint64_t muyuMapped=nowUs();\n', before=True)
+display = insert_once(display, '        flush_dcache64((addr64_t)source->getVirtualAddress(),(unsigned)source->getLength(),false);',
+                      '\n        const uint64_t muyuFlushed=nowUs();')
+display = insert_once(display, '            shadowValid=false;OSSafeReleaseNULL(source);transferred=true;countFormat(9);',
+                      '            const uint64_t muyuRelease=nowUs();\n', before=True)
+display = insert_once(display, '            shadowValid=false;OSSafeReleaseNULL(source);transferred=true;countFormat(9);',
+                      '\n            muyu_mapping_us(muyuMapped-muyuMapStart,muyuFlushed-muyuMapped,nowUs()-muyuRelease);')
 start = display.index('static bool convertHalfRows(')
 rows = display.index('    for(uint32_t y=0;y<height;++y) {', start)
 end = display.index('    return true;', rows)

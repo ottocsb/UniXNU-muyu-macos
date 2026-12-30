@@ -18,3 +18,4 @@ struct MuyuHalfFrame {
 };
 
 extern "C" void muyu_convert_half_frame(const MuyuHalfFrame *frame);
+extern "C" void muyu_mapping_us(uint64_t map, uint64_t flush, uint64_t release);

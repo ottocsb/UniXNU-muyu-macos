@@ -26,6 +26,28 @@ with tempfile.TemporaryDirectory() as work:
         subprocess.run([shim, phase], check=True)
         assert login.read_bytes() == data
 
+    language = prefs.with_name(".GlobalPreferences.plist")
+    receipt = prefs.with_name(".muyu-zh-Hans-v1")
+    previous = dict(AppleLanguages=["en-US", "zh-Hans-CN", "fr-FR"], AppleLocale="en_US", other=7)
+    language.write_bytes(plistlib.dumps(previous))
+    boot(False, "1")
+    boot(False, user="../test")
+    assert not receipt.exists() and plistlib.loads(language.read_bytes()) == previous
+    boot(False)
+    assert receipt.exists()
+    assert plistlib.loads(language.read_bytes()) == dict(previous, AppleLanguages=["zh-Hans-CN", "en-US", "fr-FR"])
+    language.write_bytes(plistlib.dumps(previous))
+    boot(False)
+    assert plistlib.loads(language.read_bytes()) == previous
+    receipt.unlink()
+    language.write_bytes(b"broken")
+    boot(False)
+    assert language.read_bytes() == b"broken" and not receipt.exists()
+    language.unlink()
+    boot(False)
+    assert plistlib.loads(language.read_bytes()) == dict(AppleLanguages=["zh-Hans-CN"])
+    prefs.unlink()
+
     original = dict(virtualKeyboardOnOff=False, AssistiveControlType=2, other=[42, {"keep": True}])
     raw = plistlib.dumps(original, fmt=plistlib.FMT_BINARY)
     prefs.write_bytes(raw)
@@ -54,4 +76,4 @@ with tempfile.TemporaryDirectory() as work:
     prefs.unlink()
     boot(False)
     assert plistlib.loads(prefs.read_bytes()) == dict(virtualKeyboardOnOff=True, AssistiveControlType=2)
-    print("PASS: locked repair, existing settings, no-op, malformed file, symlink, first boot")
+    print("PASS: first language, user override, locked repair, existing settings, no-op, malformed file, symlink, first boot")

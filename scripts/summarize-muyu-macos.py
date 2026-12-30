@@ -9,6 +9,7 @@ PERF = re.compile(
     r"\[\s*(\d+\.\d+)\]: .*?muyu perf: ms=(\d+) copies=(\d+) cps_x100=\d+ "
     r"avg_us=(\d+) max_us=(\d+) bytes=(\d+) missed=(\d+) free_pages=(\d+) compressed_pages=(\d+)"
 )
+MAPPING = re.compile(r" mappings=(\d+) map_us=(\d+) flush_us=(\d+) release_us=(\d+)")
 TRACE = re.compile(
     r"\[\s*(\d+\.\d+)\]: .*?muyu trace: submit=(\d+) retire=(\d+) stamped=(\d+) ticks=(\d+) max_ticks=(\d+) "
     r"frames=(\d+) before_us=(\d+) transfer_us=(\d+) waits=(\d+) wait_us=(\d+) unmatched=(\d+) lost=(\d+) recovery=(\d+)"
@@ -36,6 +37,7 @@ def summarize_trace(rows, intervals):
 def summarize(lines, start, end):
     samples = []
     traces = []
+    mappings = []
     trace = None
     candidates = []
     unused = 0
@@ -77,6 +79,8 @@ def summarize(lines, start, end):
             # Only include complete intervals inside the chosen scene.
             if t - row[0] / 1000 >= start and t <= end:
                 samples.append(row)
+                if timing := MAPPING.match(line, match.end()):
+                    mappings.append(tuple(map(int, timing.groups())))
                 # Trace is printed just before PERF. A preceding message without
                 # a newline can supply the trace line's older timestamp.
                 if trace:
@@ -113,6 +117,11 @@ def summarize(lines, start, end):
           f"volume={sum(sizes)/2**20:.1f} MiB")
     print(f"free={min(free)/64:.1f}..{max(free)/64:.1f} MiB "
           f"compressed logical pages={min(compressed)}..{max(compressed)}")
+    if mappings:
+        n, mapped, flushed, released = map(sum, zip(*mappings))
+        if n:
+            print(f"mapping intervals={len(mappings)}/{len(samples)} frames={n} "
+                  f"map={mapped/1000/n:.3f}ms flush={flushed/1000/n:.3f}ms release={released/1000/n:.3f}ms")
     if traces:
         summarize_trace(traces, len(samples))
 

@@ -162,7 +162,8 @@ take_new_text(char *to, unsigned room)
 /* GopFramebuffer times successful CPU copies through the final store barrier
  * with CNTPCT. Never block or print on the display path. */
 static struct copy_stats {
-	uint64_t ticks, peak, bytes;
+	uint64_t ticks, peak, bytes, map_us, flush_us, release_us;
+	unsigned mappings;
 	unsigned frames;
 } copies;
 static unsigned missed;
@@ -188,6 +189,20 @@ native_legacy_copy_timing_observed(uint64_t ticks, uint64_t bytes)
 	__atomic_clear(&busy, __ATOMIC_RELEASE);
 }
 
+void muyu_mapping_us(uint64_t map, uint64_t flush, uint64_t release);
+void
+muyu_mapping_us(uint64_t map, uint64_t flush, uint64_t release)
+{
+	if (!__atomic_load_n(&sampling, __ATOMIC_RELAXED) || __atomic_test_and_set(&busy, __ATOMIC_ACQUIRE)) {
+		return;
+	}
+	copies.mappings++;
+	copies.map_us += map;
+	copies.flush_us += flush;
+	copies.release_us += release;
+	__atomic_clear(&busy, __ATOMIC_RELEASE);
+}
+
 static void
 report_copies(uint64_t ns, uint64_t hz)
 {
@@ -207,9 +222,10 @@ report_copies(uint64_t ns, uint64_t hz)
 	muyu_report_gpu_trace();
 	uint64_t ms = (ns - start) / 1000000;
 	start = ns;
-	printf("muyu perf: ms=%llu copies=%u cps_x100=%llu avg_us=%llu max_us=%llu bytes=%llu missed=%u free_pages=%u compressed_pages=%u\n",
+	printf("muyu perf: ms=%llu copies=%u cps_x100=%llu avg_us=%llu max_us=%llu bytes=%llu missed=%u free_pages=%u compressed_pages=%u mappings=%u map_us=%llu flush_us=%llu release_us=%llu\n",
 	    ms, s.frames, s.frames * 100000ull / ms, s.frames ? s.ticks * 1000000 / hz / s.frames : 0,
-	    s.peak * 1000000 / hz, s.bytes, lost, vm_page_free_count, vm_compressor_pages_compressed());
+	    s.peak * 1000000 / hz, s.bytes, lost, vm_page_free_count, vm_compressor_pages_compressed(),
+	    s.mappings, s.map_us, s.flush_us, s.release_us);
 }
 
 static void
