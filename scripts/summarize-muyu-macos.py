@@ -29,6 +29,13 @@ PAGE = 16384  # muyu-macos-root
 RUN = re.compile(r"muyu outside: ([\w-]+) \[0x([\da-f]+),0x([\da-f]+)\)")
 
 
+def log_seconds(stamp):
+    # XNU libkern/os/log.c prints seconds and a minimum-width %06u
+    # microsecond field. P47 includes 162.1000112, i.e. 163.000112 s.
+    seconds, microseconds = stamp.split('.')
+    return int(seconds) + int(microseconds.ljust(6, '0')) / 1_000_000
+
+
 def summarize_trace(rows, intervals):
     # CP timestamps count 19.2 MHz ticks per job. Jobs and display swaps are
     # independent populations: never add a job mean to a display frame mean.
@@ -108,7 +115,7 @@ def summarize(lines, start, end):
         if hit := TRACE.search(line):
             trace = hit
         if match := PERF.search(line):
-            t = float(match[1])
+            t = log_seconds(match[1])
             row = tuple(map(int, match.groups()[1:]))
             # Only include complete intervals inside the chosen scene.
             if t - row[0] / 1000 >= start and t <= end:

@@ -32,7 +32,8 @@ configuration = ["schema_version = 2, SM8635 device on the sm7675 24A446 OS prof
   "105-token boot config identical across u150-u157; u158/u159 drop exactly muyu_usb=1 muyu_usb_panic=1."]
 procedure = ["cd UniXNU; ./unixnu build kernel -D ../UniXNU-muyu; ./unixnu build payload -D ../UniXNU-muyu --data-ramdisk fw/data-seed.img --trust-cache fw/trust-24A446/24A446-original-trust.bundle",
   "python3 UniXNU-muyu/scripts/patch-vendor-boot.py --base /tmp/vendor_boot_base_96m.img --payload <out>/payload/payload.img --output fw/vendor_boot_27-uNNN.img"]
-findings = ["P42 drains the native GPU trace on the log thread, reporting hardware-stamped jobs separately from matched display requests. Host test covers invalid ticks, overlapping frames and missing requests.",
+findings = ["P47 replay treats the XNU log suffix as a minimum-width microsecond count. The 159.9 to 162.5 s window contains 47 copies and the 159.9 to 163.01 s window contains 70.",
+  "P42 drains the native GPU trace on the log thread, reporting hardware-stamped jobs separately from matched display requests. Host test covers invalid ticks, overlapping frames and missing requests.",
   "P39 mode 2 accepts the additional loader run only with the expected window geometry, clipping it at the last complete 32 MiB twig. The three original P38 ranges and kept reservations remain in force.",
   "P38 limits outside adoption to current DarwinBoot offers fully contained within three System RAM ranges below the main window on the 12 GiB board. P37 replay selects 58752 pages at 16 KiB. Per-run counters are checked by summarize-muyu-macos.py.",
   "The macOS-only P37 patch buffers outside-memory decisions until the early boot adoption report. MuyuLog samples GopFramebuffer CPU copies and VM counters during timed tests.",
