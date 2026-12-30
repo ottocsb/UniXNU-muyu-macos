@@ -1,9 +1,10 @@
-"""Inspect an offline P03..P07 image (Android v0, UEFI + XNU ramdisk). No device access."""
+"""Inspect a reviewed Android v0 image (UEFI + XNU ramdisk). No device access."""
+import argparse
 import hashlib
 from pathlib import Path
 import runpy
 import struct
-import sys
+import tempfile
 import zlib
 
 here = Path(__file__).parent
@@ -51,6 +52,7 @@ REVIEWED = {
     "1e2502a5f01eebd38f04c03ed0a62eb359914abf37e47919746e34bd4ff76b91": "P37",
     "013ab65920a0bcd115337b412149a472177892cb8aeee577bb0369d7e4174a26": "P38",
     "0380684f35547641e8b298aa818bfd8fa84b476bce540f168deacca86094e62a": "P39",
+    "398b3ab92ac26024dea0745510e3df68394bdcd7d95e4fabe55da06f505968c8": "P40",
 }
 STOCK_DTB3 = "754785b2757a57674cf939609b693a23097d3a66adad102c7027321b429e9610"
 
@@ -59,7 +61,24 @@ def pages(size):
     return (size + 4095) // 4096 * 4096
 
 
-def check(image, payload_json):
+def verify_payload(packed, expected, framework):
+    """Distinguish builds with identical boot arguments but different boot shims."""
+    decode = runpy.run_path(str(framework / "scripts/unixnu/ramdisk.py"))["decode"]
+    with tempfile.TemporaryDirectory() as work:
+        source = Path(work) / "ramdisk"
+        output = Path(work) / "payload.img"
+        source.write_bytes(packed)
+        decode(source, output)
+        digest = hashlib.sha256()
+        with output.open("rb") as stream:
+            while block := stream.read(1 << 20):
+                digest.update(block)
+    if digest.hexdigest() != expected:
+        raise ValueError("decoded payload SHA256 differs from the supplied manifest")
+    print("payload SHA256", expected)
+
+
+def check(image, payload_json, framework=None):
     probe = REVIEWED.get(hashlib.sha256(image).hexdigest())
     if probe is None:
         raise ValueError("unreviewed image digest")
@@ -102,6 +121,8 @@ def check(image, payload_json):
         raise ValueError("ramdisk is not a packed FAT volume")
     if size != payload_json["payload_bytes"]:
         raise ValueError("ramdisk size differs from the payload")
+    if framework is not None:
+        verify_payload(packed, payload_json["payload_sha256"], framework)
     print(f"{probe} FVMAIN files={len(inner['files'])} ramdisk={rd_size} decoded={size}")
     print("FD SHA256", hashlib.sha256(fd).hexdigest())
     print("boot SHA256", hashlib.sha256(image).hexdigest())
@@ -109,4 +130,9 @@ def check(image, payload_json):
 
 if __name__ == "__main__":
     import json
-    check(Path(sys.argv[1]).read_bytes(), json.loads(Path(sys.argv[2]).read_text()))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("image", type=Path)
+    parser.add_argument("manifest", type=Path)
+    parser.add_argument("--framework", type=Path, help="UniXNU checkout for full payload verification (requires TianoCompress)")
+    args = parser.parse_args()
+    check(args.image.read_bytes(), json.loads(args.manifest.read_text()), args.framework)

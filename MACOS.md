@@ -561,6 +561,14 @@ P38 的窗口始于 `0x8c1004000`，其上方约 3 GiB 无法走窗口外接管�
 
 55 秒截图为密码锁屏，86 秒面板已关闭。205.431 秒定时复位，日志写到 206 秒，443796 字节，SHA-256 为 `bcf4437531b3e4350c926ad8006660b0e7f8c97f572b04c820682d86ed6a4eb0`。未见 panic，80 次 GPU 硬件故障寄存器采样均为 0。取回日志后确认 Android a 槽启动完成，电量 20%。未写入 boot 分区，工作副本已恢复默认固件和启动参数。尚未验证「关于本机」、桌面交互、30 分钟内存压力及重启后的 Data 文件系统。
 
+## P40 锁屏键盘（临时启动）
+
+P39 停在密码界面。P40 的启动替换程序在第 2 阶段只读检查 loginwindow 设置。当 `autoLoginUserScreenLocked` 为真时，尝试为对应账户恢复 `virtualKeyboardOnOff=true` 和 `AssistiveControlType=2`。不修改登录策略，仍需本人输入密码。保留其他偏好项，以临时文件原子替换；文件损坏、属主不符或存在硬链接时跳过修复。
+
+- 在普通 macOS 用户下运行 `python3 scripts/test-muyu-keyboard.py`。编译启动替换程序时链接 CoreFoundation，并同步更新附加包和信任缓存。
+- 从 P35 固件应用 `patches/uefi/muyu-macos-p40.patch`，平台沿用 `patches/linux/muyu-p39-board.patch`。内核与 P39 相同，保留 `autoreset=180`，只供临时启动。
+- 镜像 SHA-256 为 `398b3ab92ac26024dea0745510e3df68394bdcd7d95e4fabe55da06f505968c8`。将 EDK II 的 TianoCompress 放入 PATH 后，运行 `python3 scripts/check-muyu-p03.py <镜像> <payload.json> --framework ../UniXNU`。P39、P40 各自解包校验通过，P40 配 P39 清单因 SHA-256 不符被拒绝。P40 附加包内 `bootshim/apfs_boot_util` 的 SHA-256 为 `f84781f8802d2298491019c17867ff2eef1cb828104bf0087da3c790fc3edf0d`。首次 fastboot 传输完成，需核对日志和截图。P39 和 P40 启动参数相同，不能仅凭参数判定版本。
+
 ## 安装到 boot_a（尚未执行）
 
 系统镜像和 Data 已在 `unixnu`，独立启动只需再写 `boot_a`。`vbmeta`、`init_boot`、`vendor_boot`、`recovery_a`、`userdata` 都不改。
