@@ -241,3 +241,23 @@ void native_legacy_vsync_observed(unsigned, unsigned) {}
 bool native_legacy_gpu_offer(void *, IOMemoryDescriptor *, uint64_t, uint32_t, uint32_t, uint32_t) {return false;}
 void native_legacy_gpu_fallback_observed(int) {}
 }
+
+#include "MuyuGpuTrace.h"
+
+// Report at the same cadence as the copy timer. Retirements may cross samples.
+extern "C" void muyu_report_gpu_trace(void) {
+    if (!native_gpu_trace_enabled()) return;
+    static MuyuGpuTrace trace;
+    static NativeGpuTraceRecord rows[64];
+    static uint64_t cursor;
+    uint64_t lost = 0;
+    MuyuGpuStats s = {};
+    for (unsigned i = 0; i < 64; ++i) {
+        const unsigned bytes = native_gpu_trace_since(&cursor, rows, sizeof(rows), &lost);
+        for (unsigned j = 0; j < bytes / sizeof(rows[0]); ++j) trace.observe(rows[j], s);
+        if (bytes < sizeof(rows)) break;
+    }
+    printf("muyu trace: submit=%u retire=%u stamped=%u ticks=%llu max_ticks=%llu frames=%u before_us=%llu transfer_us=%llu waits=%u wait_us=%llu unmatched=%u lost=%llu recovery=%u\n",
+           s.submitted, s.retired, s.stamped, s.ticks, s.maxTicks, s.frames, s.beforeUs,
+           s.transferUs, s.waits, s.waitUs, s.unmatched, lost, s.recoveries);
+}

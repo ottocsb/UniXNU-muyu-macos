@@ -29,6 +29,7 @@ extern void bsd_log_lock_safe(void);
 extern void bsd_log_unlock(void);
 extern void IOSleep(unsigned milliseconds);
 void muyu_log_start(void);
+extern void muyu_report_gpu_trace(void);
 void uke_panic_flush(const char *message);
 void muyu_watchdog_start(void);
 unsigned muyu_test_seconds(void);
@@ -203,6 +204,7 @@ report_copies(uint64_t ns, uint64_t hz)
 	copies = (struct copy_stats){0};
 	__atomic_clear(&busy, __ATOMIC_RELEASE);
 	unsigned lost = __atomic_exchange_n(&missed, 0, __ATOMIC_RELAXED);
+	muyu_report_gpu_trace();
 	uint64_t ms = (ns - start) / 1000000;
 	start = ns;
 	printf("muyu perf: ms=%llu copies=%u cps_x100=%llu avg_us=%llu max_us=%llu bytes=%llu missed=%u free_pages=%u compressed_pages=%u\n",

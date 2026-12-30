@@ -601,6 +601,29 @@ P41 内核 SHA-256 为 `ba92fa023230bca6c67cd50b8c3b80027638322d0527518a0b17c56e
 
 均值下降 23.65%，两次窗口内容和操作不同，尚不能隔离代码改动带来的收益。P41 仍超出 33.33 ms 的整帧预算。未发现上游半精度路径传入变化区域。下一步可测试按块比较前后帧，记录跳过的写入量及比较成本，并验证切换表面、熄屏唤醒后的全帧刷新。
 
+## P42 GPU 与显示分段计时（临时启动）
+
+参照 [GPU 帧诊断](https://unixnu.com/zh/porting/gpu-diagnostics) 和 [NativeMetal 架构](https://github.com/UniXNU/LLM-Docs/tree/main/native-metal)。本机沿用 P41 的 NativeAdrenoMetalV2、半精度 CPU 写屏和 Data。平台从安装配置应用 `patches/linux/muyu-p42-board.patch`，固件从 P35 应用 `patches/uefi/muyu-macos-p42.patch`。P42 两份补丁已包含 P39 内存参数，不重复叠加。
+
+- `gpu-trace=1` 开启 NativeGpuTrace 环。`sheng-gpu-timeline=1` 在两条命令环启用 CP 时间戳。本机的 MuyuDisplayAbsent.c 将 boot_latency_enabled 固定为 0，gpuPerfTick 会提前返回，本轮未启用依赖它的 `gpu-perf=1`。
+- 仅在有定时复位的日志线程每秒读取一次，最多 4096 条，仅输出汇总。按 NativeAdrenoSubmit::noteJobTime 的规则，时间戳状态为 31、结束晚于开始且跨度小于 60 秒才计入 GPU 作业耗时。计数器为 19.2 MHz，包含所有进程的作业，不能当作一帧的渲染时间。
+- 以请求 ID 匹配 GopFramebuffer 事件。1 到 7 表示验证至开始传输，2 到 3 表示显式等待，7 到 6 表示开始传输至提交给显示族完成处理。该区间包括映射、缓存维护与画面复制，不代表面板亮起的时间。原有 `muyu perf` 单独统计转换和写入。两类采样边界可能相差一帧。
+- 主机测试在设备仓库运行 `g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -I../tools/uke-src/Adreno740 scripts/test-muyu-gpu-trace.cpp -o /tmp/test-muyu-trace && /tmp/test-muyu-trace`。日志用 `python3 scripts/summarize-muyu-macos.py <日志> --start 85 --end 205`。
+- 内核 SHA-256 为 `780810724673038e2bbe5dae1f6e5952874aebccd46543e378df2052cdfcc9f6`，临时镜像为 `ac0eda468bc82a0e44cb4ec8fc003ee56c052927e50e58d782ab35c076cd09fe`，完整解包校验通过。两个启动参数之外，P41 和 P42 的内核参数相同。
+
+### P42 实机结果
+
+12 月 30 日临时启动，第 55 秒已有桌面与键盘，第 85 秒可见音乐应用。第 205.047 秒定时复位，内核日志 415342 字节，SHA-256 为 `e2203c105778abd75fadae1b55bd79242486234e932d6081ca9de71ea5f8a49a`，未见 panic。取回后 Android a 槽启动完成。内核管理 9814 MiB。
+
+全程 659 次 GPU 提交均完成并有有效硬件时间戳，作业平均 3.711 ms，最大 113.419 ms。追踪开启后 168 组 trace 与紧随其后的 perf 逐组帧数一致，累计 244 帧，与 formats 的十六进制 f4 一致。丢失、未匹配、恢复和显式等待计数均为 0。部分 trace 行与之前的系统消息粘连，时间取紧接着的 perf 记录。
+
+| 内核时间 | 显示帧数 | 验证至传输均值 | 传输至完成均值 | 其中转换与写入均值 | GPU 作业数 | 作业均值 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 55 至 85 秒 | 65 | 0.403 ms | 64.236 ms | 56.233 ms | 109 | 7.880 ms |
+| 85 至 205 秒 | 108 | 0.456 ms | 67.596 ms | 55.167 ms | 447 | 2.426 ms |
+
+后一个区间 CPU 转换与写入占传输至完成耗时约 82%，其余约 12.4 ms 还包括映射、缓存维护和完成处理。未采集用户态逐帧编码和面板实际翻页，不据此推算交互帧率，也不能排除 GPU 长尾。P42 沿用 P41 的渲染路径，两个版本的操作场景不同。
+
 ## 安装到 boot_a（尚未执行）
 
 系统镜像和 Data 已在 `unixnu`，独立启动只需再写 `boot_a`。`vbmeta`、`init_boot`、`vendor_boot`、`recovery_a`、`userdata` 都不改。

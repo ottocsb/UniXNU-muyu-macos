@@ -1,0 +1,20 @@
+--- a/board.toml
++++ b/board.toml
+@@ -868,7 +868,7 @@
+                # of unixnu. data-reset=1 starts it over.
+                "muyu-source-storage=1", "native-ufs-smmu-takeover=1", "native-ufs-root=1", "muyu-root-partition=unixnu",
+                "apfs-boot-shim=1", "data-persist=2",
+-               "log=1",   # the kernel log, in the last 32 MiB of unixnu; a test image adds autoreset=<seconds> (MuyuLog.c)
++               "log=1", "autoreset=180", "gpu-trace=1", "sheng-gpu-timeline=1", "muyu-high-ram=2", "window-auto=0",   # the kernel log, in the last 32 MiB of unixnu; a test image adds autoreset=<seconds> (MuyuLog.c)
+                # Display on the UEFI framebuffer, frames are copied to it by the CPU.
+                "offline-mobile-graphics-load=1", "offline-legacy-register=1", "offline-legacy-gop=1", "offline-legacy-unit-scale=2",
+                "offline-legacy-pm=1", "offline-legacy-validate=1", "offline-legacy-transfer=1", "offline-legacy-phase=4",
+@@ -889,6 +889,8 @@
+ persistent_data = true               # writes go to the end of unixnu (data-persist=2)
+ tool = "scripts/make-muyu-adt.py"
+ owned_memory_size = "0x180000000"
++owned_memory_floor = "0x96c000000"
++owned_memory_excluded_ranges = 64
+ owned_memory_outside_ranges = 64
+ owned_memory_outside_reserved = ["0xc8000000:0x02000000", "0xff800000:0x00380000"]
+ cpu_regs = "0,0x100,0x200,0x300,0x400,0x500,0x600,0x700"

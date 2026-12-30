@@ -343,7 +343,7 @@ compile_cpp(NVT / 'NativeNovatekTouch.cpp', novatek_obj, '-I', GENI, '-I', ROOT 
 TOUCH_C = [GENI / 'GeniSpi.c', NVT / 'NvtProtocol.c', NVT / 'NvtTouchCore.c', ROOT / 'build/native-touch/NvtFirmware.c']
 for source in TOUCH_C:
     compile_kernel('osfmk/DEVELOPMENT/startup.o.json', source, OUT / f'{source.stem}.o', ['-mgeneral-regs-only', '-I', GENI])
-compile_cpp(KITS / 'MuyuDisplay.cpp', OUT / 'MuyuDisplay.o')
+compile_cpp(KITS / 'MuyuDisplay.cpp', OUT / 'MuyuDisplay.o', '-I', ROOT / 'drivers/Adreno740')
 compile_cpp(KITS / 'MuyuDisplaySurface.cpp', OUT / 'MuyuDisplaySurface.o')
 compile_cpp(KITS / 'GpuPowerProbe.cpp', OUT / 'GpuPowerProbe.o', '-Wno-error', '-I', ROOT / 'kits/muyu',
             *(x for d in ('drivers/Adreno740', 'kits/ArmSmmu4K', 'kits/AdrenoFirmware', 'kits/AdrenoPM4', 'kits/Sm7675Platform', 'build/sheng-gmu',

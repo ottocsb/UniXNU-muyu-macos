@@ -9,6 +9,10 @@ PERF = re.compile(
     r"\[\s*(\d+\.\d+)\]: .*?muyu perf: ms=(\d+) copies=(\d+) cps_x100=\d+ "
     r"avg_us=(\d+) max_us=(\d+) bytes=(\d+) missed=(\d+) free_pages=(\d+) compressed_pages=(\d+)"
 )
+TRACE = re.compile(
+    r"\[\s*(\d+\.\d+)\]: .*?muyu trace: submit=(\d+) retire=(\d+) stamped=(\d+) ticks=(\d+) max_ticks=(\d+) "
+    r"frames=(\d+) before_us=(\d+) transfer_us=(\d+) waits=(\d+) wait_us=(\d+) unmatched=(\d+) lost=(\d+) recovery=(\d+)"
+)
 BOOT = re.compile(r"vm_page_bootstrap: (\d+) free pages, (\d+) wired pages")
 TOTAL = re.compile(r"memory outside the span: (\d+) pages adopted, (\d+) refused")
 COUNTS = re.compile(r" adopted=(\d+) refused=(\d+)")
@@ -16,8 +20,23 @@ PAGE = 16384  # muyu-macos-root
 RUN = re.compile(r"muyu outside: ([\w-]+) \[0x([\da-f]+),0x([\da-f]+)\)")
 
 
+def summarize_trace(rows, intervals):
+    # CP timestamps count 19.2 MHz ticks per job. Jobs and display swaps are
+    # independent populations: never add a job mean to a display frame mean.
+    submit, retire, valid, ticks, _, frames, before, transfer, waits, wait, unmatched, lost, recovery = map(sum, zip(*rows))
+    print(f"trace intervals={len(rows)}/{intervals} submit={submit} retire={retire} stamped={valid} "
+          f"lost={lost} unmatched={unmatched} recovery={recovery}")
+    if valid:
+        print(f"GPU per job mean={ticks/19200/valid:.3f}ms max={max(r[4] for r in rows)/19200:.3f}ms")
+    if frames:
+        print(f"display frames={frames} validation-to-transfer={before/1000/frames:.3f}ms "
+              f"transfer-to-retire={transfer/1000/frames:.3f}ms waits={waits} wait-total={wait/1000:.3f}ms")
+
+
 def summarize(lines, start, end):
     samples = []
+    traces = []
+    trace = None
     candidates = []
     unused = 0
     bootstrap = total = None
@@ -50,12 +69,19 @@ def summarize(lines, start, end):
                 span = lo, hi
             if reason == "candidate":
                 candidates.append((lo, hi))
+        if hit := TRACE.search(line):
+            trace = hit
         if match := PERF.search(line):
             t = float(match[1])
             row = tuple(map(int, match.groups()[1:]))
             # Only include complete intervals inside the chosen scene.
             if t - row[0] / 1000 >= start and t <= end:
                 samples.append(row)
+                # Trace is printed just before PERF. A preceding message without
+                # a newline can supply the trace line's older timestamp.
+                if trace:
+                    traces.append(tuple(map(int, trace.groups()[1:])))
+            trace = None
     print(f"unused slots={unused} candidate runs={len(candidates)} "
           f"before span check={sum(hi-lo for lo, hi in candidates) / 2**20:.2f} MiB")
     if total and total[0] and not runs:
@@ -87,6 +113,8 @@ def summarize(lines, start, end):
           f"volume={sum(sizes)/2**20:.1f} MiB")
     print(f"free={min(free)/64:.1f}..{max(free)/64:.1f} MiB "
           f"compressed logical pages={min(compressed)}..{max(compressed)}")
+    if traces:
+        summarize_trace(traces, len(samples))
 
 
 if __name__ == "__main__":
