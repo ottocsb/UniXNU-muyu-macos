@@ -173,6 +173,71 @@ static IOService *makeNub(const PE_Video &video) {
     return nub;
 }
 
+#include "MuyuHalfFrame.h"
+
+// One built-in display. The caller participates and keeps both mappings alive
+// until every claimed band has been written and drained on its own CPU.
+static IOLock *halfGate;
+static const MuyuHalfFrame *halfFrame;
+static uint32_t halfNext, halfActive;
+
+// Enter and leave with halfGate held. A helper can join a frame at any time.
+static void convertBands() {
+    const MuyuHalfFrame *frame = halfFrame;
+    ++halfActive;
+    while (halfNext < frame->height) {
+        const uint32_t begin = halfNext;
+        halfNext += frame->height - begin < 32 ? frame->height - begin : 32;
+        const uint32_t end = halfNext;
+        IOLockUnlock(halfGate);
+        frame->rows(begin, end);
+        IOLockLock(halfGate);
+    }
+    __asm__ volatile("dsb sy" ::: "memory");
+    if (!--halfActive) IOLockWakeup(halfGate, &halfActive, true);
+}
+
+static void halfWorker(void *, wait_result_t) {
+    IOLockLock(halfGate);
+    for (;;) {
+        while (!halfFrame || halfNext == halfFrame->height)
+            IOLockSleep(halfGate, &halfFrame, THREAD_UNINT);
+        convertBands();
+    }
+}
+
+static void startHalfWorkers() {
+    unsigned requested = 0;
+    if (!muyu_test_seconds() || !PE_parse_boot_argn("muyu-half-workers", &requested, sizeof requested)
+        || !requested || requested > 3 || halfGate) return;
+    halfGate = IOLockAlloc();
+    if (!halfGate) return;
+    unsigned started = 0;
+    for (; started < requested; ++started) {
+        thread_t thread = nullptr;
+        if (kernel_thread_start(halfWorker, nullptr, &thread) != KERN_SUCCESS) break;
+        thread_deallocate(thread);
+    }
+    printf("muyu display: half workers=%u\n", started);
+}
+
+extern "C" void muyu_convert_half_frame(const MuyuHalfFrame *frame) {
+    if (!halfGate) {
+        frame->rows(0, frame->height);
+        return;
+    }
+    IOLockLock(halfGate);
+    while (halfFrame) IOLockSleep(halfGate, &halfNext, THREAD_UNINT);
+    halfNext = 0;
+    halfFrame = frame;
+    IOLockWakeup(halfGate, &halfFrame, false);
+    convertBands();
+    while (halfActive) IOLockSleep(halfGate, &halfActive, THREAD_UNINT);
+    halfFrame = nullptr;
+    IOLockWakeup(halfGate, &halfNext, true);
+    IOLockUnlock(halfGate);
+}
+
 // bsd_autoconf, after IOKitBSDInit: IOSurface matches the IOBSD resource.
 void native_legacy_display_late_probe(void) {
     muyu_log_start();
@@ -180,6 +245,7 @@ void native_legacy_display_late_probe(void) {
         printf("muyu display: not started\n");
         return;
     }
+    startHalfWorkers();
     thread_t thread = nullptr;
     if (kernel_thread_start(servicesThread, nullptr, &thread) == KERN_SUCCESS) thread_deallocate(thread);
 

@@ -57,12 +57,13 @@ evidence = [
 id = "firmware"
 status = "implemented"
 components = ["DarwinBoot", "Mu-Silicium"]
-paths = ["patches/uefi/muyu-macos-screen.patch", "patches/uefi/muyu-macos-p02.patch", "patches/uefi/muyu-macos-p03.patch", "patches/uefi/muyu-macos-p04.patch", "patches/uefi/muyu-macos-p06.patch", "patches/uefi/muyu-macos-p07.patch", "patches/uefi/muyu-macos-p08.patch", "patches/uefi/muyu-macos-p09.patch", "patches/uefi/muyu-macos-p10.patch", "patches/uefi/muyu-macos-p11.patch", "patches/uefi/muyu-macos-p12.patch", "patches/uefi/muyu-macos-p13.patch", "patches/uefi/muyu-macos-p14.patch", "patches/uefi/muyu-macos-p26.patch", "patches/uefi/muyu-macos-p35.patch", "patches/uefi/muyu-macos-p37.patch", "patches/uefi/muyu-macos-p38.patch", "patches/uefi/muyu-macos-p39.patch", "patches/uefi/muyu-macos-p40.patch", "patches/uefi/muyu-macos-p41.patch", "patches/uefi/muyu-macos-p42.patch", "scripts/check-muyu-p03.py", "scripts/check-pac-pairs.py", "scripts/check-muyu-p01.py", "scripts/muyu-stock-dtb.py", "scripts/patch-vendor-boot.py", "fw/stock/"]
+paths = ["patches/uefi/muyu-macos-screen.patch", "patches/uefi/muyu-macos-p02.patch", "patches/uefi/muyu-macos-p03.patch", "patches/uefi/muyu-macos-p04.patch", "patches/uefi/muyu-macos-p06.patch", "patches/uefi/muyu-macos-p07.patch", "patches/uefi/muyu-macos-p08.patch", "patches/uefi/muyu-macos-p09.patch", "patches/uefi/muyu-macos-p10.patch", "patches/uefi/muyu-macos-p11.patch", "patches/uefi/muyu-macos-p12.patch", "patches/uefi/muyu-macos-p13.patch", "patches/uefi/muyu-macos-p14.patch", "patches/uefi/muyu-macos-p26.patch", "patches/uefi/muyu-macos-p35.patch", "patches/uefi/muyu-macos-p37.patch", "patches/uefi/muyu-macos-p38.patch", "patches/uefi/muyu-macos-p39.patch", "patches/uefi/muyu-macos-p40.patch", "patches/uefi/muyu-macos-p41.patch", "patches/uefi/muyu-macos-p42.patch", "patches/uefi/muyu-macos-p43.patch", "scripts/check-muyu-p03.py", "scripts/check-pac-pairs.py", "scripts/check-muyu-p01.py", "scripts/muyu-stock-dtb.py", "scripts/patch-vendor-boot.py", "fw/stock/"]
 inputs = ["Mu-Silicium UEFI fd packed into boot.img (2.1 MB), built 2026-11-05 and reused since.",
   "Stock vendor_boot template (/tmp/vendor_boot_base_96m.img) patched with the payload ramdisk."]
 configuration = ["boot partition carries the UEFI fd; vendor_boot carries the XNU payload via patch-vendor-boot.py; ABL boots the init_boot ramdisk (stock Android) — see diagnostics."]
 procedure = ["tools/muyu-flash-mode.sh xnu fw/vendor_boot_27-uNNN.img (preflight + flash vendor_boot + fastboot boot boot.img, all ledgered)"]
-findings = ["P42 firmware and platform add gpu-trace=1 and sheng-gpu-timeline=1 for a timed boot.",
+findings = ["P43 firmware and board add muyu-half-workers=3 to the P42 timed diagnostic configuration.",
+  "P42 firmware and platform add gpu-trace=1 and sheng-gpu-timeline=1 for a timed boot.",
   "P41 changes the P40 firmware version label only. Kernel arguments are unchanged.",
   "P40 uses the P39 kernel arguments and memory layout with a separate P35-based firmware label. The image checker verifies the P40 boot hash.",
   "P39 applies to P35 and pairs with patches/linux/muyu-p39-board.patch. The DarwinBoot floor and excluded-range table select a fixed 6 GiB window with window-auto=0.",
@@ -138,11 +139,12 @@ evidence = [
 id = "display"
 status = "device-verified"
 components = ["GopFramebuffer"]
-paths = ["package/macos/MuyuHalfRow.h", "scripts/test-muyu-half-row.cpp", "scripts/build-muyu-macos-display.py", "docs/DISPLAY-RESOLUTION.md", "docs/ABANDONED-CHANNELS.md (the reader image once used for this readout was removed 2026-11-08)"]
+paths = ["package/macos/MuyuHalfFrame.h", "scripts/test-muyu-half-frame.cpp", "package/macos/MuyuHalfRow.h", "scripts/test-muyu-half-row.cpp", "scripts/build-muyu-macos-display.py", "docs/DISPLAY-RESOLUTION.md", "docs/ABANDONED-CHANNELS.md (the reader image once used for this readout was removed 2026-11-08)"]
 inputs = ["UEFI GOP framebuffer; the panel is the primary readout channel (no UART, and the USB console was removed 2026-11-08)."]
 configuration = ["sheng-vsync=60; framebuffer log pages (u143-u148 line: 28-row and later 56-row full-screen pages, version+command-engine state pinned into the last line)."]
 procedure = ["Boot a u15x image; photograph the panel; images carry the round tag in their banner line (MUYU USB(uNNN) / MUYU uNNN TABLE)."]
-findings = ["macOS P41 uses aligned pixel pairs and reuses the lookup for groups of four identical RGBA16F pixels. 96 host comparisons match the scalar output, including row guards.",
+findings = ["P43 shares 32-row bands between the display caller and up to three workers during timed tests. Six host comparisons match the reference scanout_convert arithmetic, including full-resolution encoded and linear inputs.",
+  "macOS P41 uses aligned pixel pairs and reuses the lookup for groups of four identical RGBA16F pixels. 96 host comparisons match the scalar output, including row guards.",
   "The framebuffer readout method is established: u143 moved state onto the panel, u148 made the whole screen a 56-row log page so one photo captures full context; u155 photo shows the full boot state including APFS and owner-cache lines.",
   "The 21H461 line reached the desktop with CPU composition at ~1.4 fps (STATUS.md).  On 2026-12-17 the 27 line GPU Metal path reached the lock screen with 0 recoveries (gm64-67); after the AKS fix the lock screen is passed and the desktop is reached (gm77/gm78).",
   "Exec-path printf is dropped by the panel: diagnostics must be printed before panic or baked into panic text (HANDOFF-2026-11-07 §7 note).",

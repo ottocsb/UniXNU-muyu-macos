@@ -317,12 +317,16 @@ display_src.parent.mkdir(exist_ok=True)
 display = gop.read_text().replace(state, 'OriginalLegacyStateRequest request={0,1,0,1,1,{}};')
 # Keep the upstream mapping, bounds checks, transfer barrier and completion path.
 start = display.index('static bool convertHalfRows(')
-row = display.index('        for(uint32_t x=0;x<width;++x) {', start)
-end = display.index('\n        }', row) + len('\n        }')
-require('out[x]=0xff000000u|(rv<<16)|(gv<<8)|bv;' in display[row:end]
+rows = display.index('    for(uint32_t y=0;y<height;++y) {', start)
+end = display.index('    return true;', rows)
+require('out[x]=0xff000000u|(rv<<16)|(gv<<8)|bv;' in display[rows:end]
         and end < display.index('\n}', start), 'Unexpected half-float conversion loop')
-display_src.write_text(display[:start] + '#include "MuyuHalfRow.h"\n' + display[start:row]
-                       + '        muyuHalfRow(out, in, width, table);' + display[end:])
+convert = """    const MuyuHalfFrame frame = {static_cast<volatile uint8_t *>(dst), static_cast<const uint8_t *>(src),
+                                  dstStride, srcStride, width, height, table};
+    muyu_convert_half_frame(&frame);
+"""
+display_src.write_text(display[:start] + '#include "MuyuHalfFrame.h"\n' + display[start:rows]
+                       + convert + display[end:])
 compile_cpp(display_src, display_obj, '-I', OUT, '-I', gop.parent, '-I', KITS)
 compile_cpp(aes, aes_obj, '-DNATIVE_AES_DARWIN26=1')
 compile_cpp(KITS / 'MuyuEthernet.cpp', ethernet_obj, '-I', OUT / 'include', f'-DMUYU_ETHERNET_CONTROLLER_SIZE={net["instance_size"]}')

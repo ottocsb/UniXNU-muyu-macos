@@ -624,6 +624,44 @@ P41 内核 SHA-256 为 `ba92fa023230bca6c67cd50b8c3b80027638322d0527518a0b17c56e
 
 后一个区间 CPU 转换与写入占传输至完成耗时约 82%，其余约 12.4 ms 还包括映射、缓存维护和完成处理。未采集用户态逐帧编码和面板实际翻页，不据此推算交互帧率，也不能排除 GPU 长尾。P42 沿用 P41 的渲染路径，两个版本的操作场景不同。
 
+## P43 半精度转换并行测试（临时启动）
+
+### NativeMetal 的适配范围
+
+核对运行包记录的 NativeMetal 提交 `16b0bf51252e8b41ef8315dc8b70d90d4989138e`：
+
+- 在 `rust/metal-plan/src/batch_builder.rs`，只有 PlannedOp::PresentScanout 分支调用 `validate_gop_scanout_target`。该检查接受 3048×2032 和 3000×2120。不能直接用它提交 3200×2136 的屏幕。当前显示驱动仍在执行半精度 CPU 转换，P42 的计数不支持把卡顿归因于此处拒绝。
+- `objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm` 的 `newBufferWithBytesNoCopy` 走导入、页对齐与资源视图创建。线性缓冲区上的计算转换可以独立验证，尚不能确认扫描缓冲能被这条路径成功导入。
+- `rust/backend-xnu-adreno/src/abi.rs` 定义了等待与完成方法，查询模式的实现在 `lib.rs`。本次核对没有找到 NativeMetal 用户态等待并完成 GOP 帧的循环。设备的 MuyuDisplayAbsent.c 也仍将 `native_gop_handoff_call` 和 `native_gop_handoff_memory` 实现为空接口。必须连同显示端和接收端一起验证。
+- 参考着色器来自 AdrenoMetal 源码中的 `shaders/scanout_convert.ll`。这里只在主机测试转换运算，没有引入旧版 Metal 运行时或更换插件。实际装入 NativeMetal 的计算管线、共享缓冲导入、完成同步和退出回退仍需实测。
+
+从工作区根目录执行主机测试。Clang 按主机指令集编译参考着色器的 LLVM IR，对比两种颜色编码、完整 3200×2136、带行填充的奇数宽度和边界工作组。六组与 CPU 结果逐字节一致。
+
+```bash
+clang-18 -Wno-override-module -O2 -c tools/uke-src/AdrenoMetal/shaders/scanout_convert.ll -o /tmp/p43-convert.o
+clang++-18 -std=c++17 -O2 -Wall -Wextra -Werror -IUniXNU/drivers/GopFramebuffer muyu-macos/scripts/test-muyu-half-frame.cpp /tmp/p43-convert.o -o /tmp/test-muyu-frame
+/tmp/test-muyu-frame
+```
+
+### 内核与显示
+
+沿用 P42 的计时和用户态附加包。平台从安装配置应用 `patches/linux/muyu-p43-board.patch`，固件从 P35 应用 `patches/uefi/muyu-macos-p43.patch`。新增 `muyu-half-workers=3`，只在定时测试时创建辅助线程。每次领取连续 32 行，显示线程也参与。每个线程在结束前执行写入屏障，最后一个线程完成后才允许释放映射。未启用时继续单线程执行。
+
+内核 SHA-256 为 `d1ab4dc339b6fc805ec305337ca62a73cf249bbe0fd62e37284355655547cb38`，镜像为 `4570140aba0c58f106a6bc63180230c06228ba8c291f755e30c258fd7038d29d`。1090 项编译记录、启动参数和完整载荷解包检查通过。
+
+### P43 实机结果
+
+12 月 30 日临时启动，第 25.021 秒确认 3 个辅助线程已创建。86 秒可见系统设置窗口，176 秒可见 Finder。内核日志 597022 字节，SHA-256 为 `0cc7681c4c7f64d2f11ba446759360289133a10c030bd045d052028d15e3f8d4`。全程 954 次画面复制、954 次匹配的显示完成、1329 次带硬件时间戳的 GPU 作业。没有记录到漏采、未匹配完成、GPU 恢复或 panic。第 200.467 秒触摸统计 1703 次全部发布，错误 0。205.192 秒定时复位。取回日志后 Android a 槽启动完成，电量 25%，电池温度 25.8°C。
+
+与 P42 同样执行 `python3 scripts/summarize-muyu-macos.py <日志> --start 85 --end 205`。两轮操作与画面不同，不能当作固定负载基准。
+
+| 版本 | 复制次数 | 转换写入均值 | 转换写入最大值 | 传输至完成均值 | 验证至传输均值 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| P42 | 108 | 55.167 ms | 102.990 ms | 67.596 ms | 0.456 ms |
+| P43 | 526 | 11.915 ms | 25.045 ms | 25.191 ms | 0.458 ms |
+
+转换写入均值下降 78.4%，传输至完成均值下降 62.7%。后者还包括约 13.3 ms 的其他开销，需分开测量映射、缓存维护及结束处理。该时段每秒采样内最高复制率约 20.96 次/秒，不能等同面板刷新率。尚未验证 30 FPS 持续拖动、长期温度和撕裂情况。P43 仍为 CPU 写屏，未改变 NativeMetal。辅助线程仅在带测试参数的镜像上启用。
+
 ## 安装到 boot_a（尚未执行）
 
 系统镜像和 Data 已在 `unixnu`，独立启动只需再写 `boot_a`。`vbmeta`、`init_boot`、`vendor_boot`、`recovery_a`、`userdata` 都不改。
