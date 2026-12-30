@@ -314,8 +314,16 @@ state = 'OriginalLegacyStateRequest request={1,0,0,1,1,{}};'
 require(gop.read_text().count(state) == 1, 'The firmware power announcement of the display driver')
 display_src = OUT / 'src' / gop.name
 display_src.parent.mkdir(exist_ok=True)
-display_src.write_text(gop.read_text().replace(state, 'OriginalLegacyStateRequest request={0,1,0,1,1,{}};'))
-compile_cpp(display_src, display_obj, '-I', OUT, '-I', gop.parent)
+display = gop.read_text().replace(state, 'OriginalLegacyStateRequest request={0,1,0,1,1,{}};')
+# Keep the upstream mapping, bounds checks, transfer barrier and completion path.
+start = display.index('static bool convertHalfRows(')
+row = display.index('        for(uint32_t x=0;x<width;++x) {', start)
+end = display.index('\n        }', row) + len('\n        }')
+require('out[x]=0xff000000u|(rv<<16)|(gv<<8)|bv;' in display[row:end]
+        and end < display.index('\n}', start), 'Unexpected half-float conversion loop')
+display_src.write_text(display[:start] + '#include "MuyuHalfRow.h"\n' + display[start:row]
+                       + '        muyuHalfRow(out, in, width, table);' + display[end:])
+compile_cpp(display_src, display_obj, '-I', OUT, '-I', gop.parent, '-I', KITS)
 compile_cpp(aes, aes_obj, '-DNATIVE_AES_DARWIN26=1')
 compile_cpp(KITS / 'MuyuEthernet.cpp', ethernet_obj, '-I', OUT / 'include', f'-DMUYU_ETHERNET_CONTROLLER_SIZE={net["instance_size"]}')
 # Touch: the panel driver of this board and an absolute mouse on IOHIDDevice.

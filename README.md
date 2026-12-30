@@ -18,17 +18,17 @@
 | 接手 iPadOS | [AGENTS.md](AGENTS.md) → [BUILD.md](BUILD.md) → [交接 2026-12-23](docs/HANDOFF-2026-12-23.md) → [porting.toml](porting.toml) |
 | 用 Claude Code 开发 | [CLAUDE.md](CLAUDE.md) |
 
-## macOS 27.3 现状（2026-12-28）
+## macOS 27.3 现状（2026-12-30）
 
 | 项目 | 状态 |
 | --- | --- |
 | 启动 | 由电脑执行 `fastboot boot`。安装镜像已生成，**没有写入 `boot_a`**，平板不能独立启动，正常开机仍是 Android |
-| 最新实机证据 | 测试版 P36：最晚第 115 秒出现桌面、程序坞和屏幕键盘，沿用上次数据，没有 panic |
+| 最新实机证据 | P41 第 55 秒已进入桌面，屏幕键盘可见，定时复位后返回 Android |
 | 安装版候选 P35 | 与 P36 内核相同，只去掉自动复位；临时引导过，没有日志和截图 |
-| 性能 | 用户反馈很卡，原因未知，最优先 |
-| 内存 | 12 GiB 只用到 6 GiB，窗口外接管 0 页，原因未证实，最优先 |
+| 性能 | P41 桌面 CPU 画面转换与写入平均 58.383 ms，超过 30 帧每秒的单帧预算 |
+| 内存 | 12 GiB 机型从 P39 测试版起接管 9814 MiB，安装候选版仍为 6 GiB |
 | 触摸 | 注入点击正常；手指准确度没有记录 |
-| 键盘 | 屏幕键盘可用，有一次漏字；锁屏解锁未试 |
+| 键盘 | 桌面键盘可见，曾漏字。锁屏解锁成功过，仍需重复验证 |
 | 不可用 | Wi-Fi、音频、USB、电池、密钥服务；时钟每次开机重置 |
 
 macOS 根系统在单独的 `unixnu` 分区（96 GiB），Android 的 `userdata` 保留。构建主机是 WSL Ubuntu 24.04，步骤见 MACOS.md。优先级和验收条件见 [PROGRESS.md](PROGRESS.md)，恢复限制见[阶段总结](docs/HANDOFF-2026-12-28.md)。
@@ -73,7 +73,7 @@ package134 使用的准确源码是 `8c174fba22ac176777201b8422ae64e2e9f97cc8`�
 | --- | --- | --- |
 | [PROGRESS.md](PROGRESS.md) | macOS | 状态、优先级、验收条件 |
 | [docs/HANDOFF-2026-12-28.md](docs/HANDOFF-2026-12-28.md) | macOS | 阶段总结、设备状态、恢复限制 |
-| [MACOS.md](MACOS.md) | macOS | P01 至 P36 的构建、镜像哈希和实机记录 |
+| [MACOS.md](MACOS.md) | macOS | P01 至 P41 的构建、镜像哈希和实机记录 |
 | [CLAUDE.md](CLAUDE.md) | 两条线 | 命令、结构和易错点 |
 | [AGENTS.md](AGENTS.md) | iPadOS 为主 | 协作规则与安全限制 |
 | [BUILD.md](BUILD.md) | iPadOS | 27 线构建、启动、取日志 |

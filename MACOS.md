@@ -567,7 +567,39 @@ P39 停在密码界面。P40 的启动替换程序在第 2 阶段只读检查 lo
 
 - 在普通 macOS 用户下运行 `python3 scripts/test-muyu-keyboard.py`。编译启动替换程序时链接 CoreFoundation，并同步更新附加包和信任缓存。
 - 从 P35 固件应用 `patches/uefi/muyu-macos-p40.patch`，平台沿用 `patches/linux/muyu-p39-board.patch`。内核与 P39 相同，保留 `autoreset=180`，只供临时启动。
-- 镜像 SHA-256 为 `398b3ab92ac26024dea0745510e3df68394bdcd7d95e4fabe55da06f505968c8`。将 EDK II 的 TianoCompress 放入 PATH 后，运行 `python3 scripts/check-muyu-p03.py <镜像> <payload.json> --framework ../UniXNU`。P39、P40 各自解包校验通过，P40 配 P39 清单因 SHA-256 不符被拒绝。P40 附加包内 `bootshim/apfs_boot_util` 的 SHA-256 为 `f84781f8802d2298491019c17867ff2eef1cb828104bf0087da3c790fc3edf0d`。首次 fastboot 传输完成，需核对日志和截图。P39 和 P40 启动参数相同，不能仅凭参数判定版本。
+- 镜像 SHA-256 为 `398b3ab92ac26024dea0745510e3df68394bdcd7d95e4fabe55da06f505968c8`。将 EDK II 的 TianoCompress 放入 PATH 后，运行 `python3 scripts/check-muyu-p03.py <镜像> <payload.json> --framework ../UniXNU`。P39、P40 各自解包校验通过，P40 配 P39 清单因 SHA-256 不符被拒绝。P40 附加包内 `bootshim/apfs_boot_util` 的 SHA-256 为 `f84781f8802d2298491019c17867ff2eef1cb828104bf0087da3c790fc3edf0d`。首次 fastboot 传输完成。P39 和 P40 启动参数相同，不能仅凭参数判定版本。
+
+### P40 实机结果
+
+12 月 30 日重启进 TWRP 取回上一轮的日志，445800 字节，SHA-256 为 `42521dd03326502df27e3113828d1064b15fe36fb5d595ed348ae5d970373533`，与 P39 不同。按最后一次临时启动记录归入 P40。55 秒为密码界面，85 秒已进入桌面，205 秒仍可见辅助键盘和「关于本机」。没有截到输入密码的过程，不能确认键盘如何出现。204.837 秒记录 autoreset，未见 panic。内核管理 9814 MiB。
+
+末次 formats 的第 3、10 项均为十六进制 23e，574 次均为半精度表面 CPU 路径。用 `python3 scripts/summarize-muyu-macos.py <日志> --start 85` 统计，120.579 秒内复制 305 次，均值 76.464 ms，最大 116.513 ms。这个计时不含源映射和缓存维护，复制次数不能当作屏幕刷新率。
+
+## P41 半精度画面转换（临时启动）
+
+查阅 [UniXNU 组件目录](https://unixnu.com/reference/components) 和本地 GopFramebuffer 的 NativeLegacyDisplay.cpp。原有 fb-diff 分支位于半精度路径返回之后，无法加速该转换。设备构建脚本只在编译副本中替换 convertHalfRows 内层循环，保留源映射、色彩表、边界检查和写入屏障。四个连续像素完全相同时只查一次 RGB，按对齐的 64 位写出两像素，行首和尾部可单独写一个像素。固件从 P35 应用 P41 补丁，平台沿用 P39，附加包、信任缓存及 Data 种子沿用 P40。
+
+主机回归命令如下，96 组输入与原标量实现逐字节相符。
+
+```bash
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined scripts/test-muyu-half-row.cpp -o /tmp/muyu-p41-row
+/tmp/muyu-p41-row
+```
+
+P41 内核 SHA-256 为 `ba92fa023230bca6c67cd50b8c3b80027638322d0527518a0b17c56ee3a48387`，临时镜像为 `48f024318aab11a8f7871020f4d41cf03a9234fba6eafa4caf8d4639f4f75f6c`。1090 项编译记录通过检查，与 P40 相比没有新增未定义符号。完整解包校验通过，固件和平台参数一致。
+
+### P41 实机结果
+
+12 月 30 日临时引导，日志 442160 字节，SHA-256 为 `62c55b2b69c24ca211fc82c8e32b3ab2b5215eb4e18772c9a7a89455b7b4d57b`。第 55 秒已显示桌面窗口和屏幕键盘，第 85 秒在照片应用，第 176 秒可见桌面和键盘。第 194.919 秒触摸统计 1981 个接触报告全部发布，错误 0。第 205.227 秒定时复位，未见 panic。内存仍为 9814 MiB。取回日志后 Android a 槽启动完成，电量 25%。
+
+用 `python3 scripts/summarize-muyu-macos.py <日志> --start 85 --end 205` 对比完整采样区间。
+
+| 版本 | 采样秒数 | 复制次数 | 平均耗时 | 最大耗时 | 漏采 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| P40 | 119.575 | 305 | 76.464 ms | 116.513 ms | 0 |
+| P41 | 118.538 | 662 | 58.383 ms | 104.125 ms | 0 |
+
+均值下降 23.65%，两次窗口内容和操作不同，尚不能隔离代码改动带来的收益。P41 仍超出 33.33 ms 的整帧预算。未发现上游半精度路径传入变化区域。下一步可测试按块比较前后帧，记录跳过的写入量及比较成本，并验证切换表面、熄屏唤醒后的全帧刷新。
 
 ## 安装到 boot_a（尚未执行）
 
