@@ -15,6 +15,9 @@ PACE = re.compile(
     r"bins=(\d+),(\d+),(\d+),(\d+) interval_us=(\d+) serial=(\d+) serial_us=(\d+) "
     r"gap_us=(\d+) gpu_gap=(\d+) tail_us=(\d+) over=(\d+)"
 )
+GAP = re.compile(
+    r"muyu gap: valid=(\d+) single=(\d+) pre_us=(\d+) job_us=(\d+) post_us=(\d+) ticks=(\d+)"
+)
 TRACE = re.compile(
     r"muyu trace: submit=(\d+) retire=(\d+) stamped=(\d+) ticks=(\d+) max_ticks=(\d+) "
     r"frames=(\d+) before_us=(\d+) transfer_us=(\d+) waits=(\d+) wait_us=(\d+) unmatched=(\d+) lost=(\d+) recovery=(\d+)"
@@ -62,6 +65,8 @@ def summarize(lines, start, end):
     traces = []
     mappings = []
     pacing = []
+    gaps = []
+    gap = None
     pace = None
     trace = None
     candidates = []
@@ -98,6 +103,8 @@ def summarize(lines, start, end):
                 candidates.append((lo, hi))
         if hit := PACE.search(line):
             pace = hit
+        if hit := GAP.search(line):
+            gap = hit
         if hit := TRACE.search(line):
             trace = hit
         if match := PERF.search(line):
@@ -108,6 +115,8 @@ def summarize(lines, start, end):
                 samples.append(row)
                 if pace:
                     pacing.append((*map(int, pace.groups()), row[0]))
+                if gap:
+                    gaps.append(tuple(map(int, gap.groups())))
                 if timing := MAPPING.match(line, match.end()):
                     mappings.append(tuple(map(int, timing.groups())))
                 # Trace may be joined to unrelated output with no timestamp.
@@ -116,6 +125,7 @@ def summarize(lines, start, end):
                     traces.append(tuple(map(int, trace.groups())))
             trace = None
             pace = None
+            gap = None
     print(f"unused slots={unused} candidate runs={len(candidates)} "
           f"before span check={sum(hi-lo for lo, hi in candidates) / 2**20:.2f} MiB")
     if total and total[0] and not runs:
@@ -156,6 +166,13 @@ def summarize(lines, start, end):
         summarize_trace(traces, len(samples))
     if pacing:
         summarize_pace(pacing, len(samples))
+    if gaps:
+        valid, single, pre, job, post, ticks = map(sum, zip(*gaps))
+        print(f"gap intervals={len(gaps)}/{len(samples)} valid-last-job={valid} single-retirement={single}")
+        if single:
+            print(f"single-retirement gap={(pre+job+post)/1000/single:.3f}ms "
+                  f"pre-submit={pre/1000/single:.3f}ms submit-to-retire={job/1000/single:.3f}ms "
+                  f"post-retire={post/1000/single:.3f}ms CP={ticks/19200/single:.3f}ms")
 
 
 if __name__ == "__main__":

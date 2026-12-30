@@ -364,6 +364,8 @@ extern "C" void muyu_report_gpu_trace(void) {
            __atomic_exchange_n(&vsyncLate, 0u, __ATOMIC_RELAXED), s.accepted, s.queued, s.longIntervals,
            s.intervals[0], s.intervals[1], s.intervals[2], s.intervals[3], s.intervalUs, s.serial, s.serialUs,
            s.gapUs, s.gpuInGap, s.gpuTailUs, s.overBudget);
+    printf("muyu gap: valid=%u single=%u pre_us=%llu job_us=%llu post_us=%llu ticks=%llu\n",
+           s.jobsInGap, s.singleJobs, s.preSubmitUs, s.jobUs, s.postJobUs, s.jobTicks);
     printf("muyu trace: submit=%u retire=%u stamped=%u ticks=%llu max_ticks=%llu frames=%u before_us=%llu transfer_us=%llu waits=%u wait_us=%llu unmatched=%u lost=%llu recovery=%u\n",
            s.submitted, s.retired, s.stamped, s.ticks, s.maxTicks, s.frames, s.beforeUs,
            s.transferUs, s.waits, s.waitUs, s.unmatched, lost, s.recoveries);

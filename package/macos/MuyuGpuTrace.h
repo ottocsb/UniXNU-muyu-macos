@@ -8,12 +8,16 @@ struct MuyuGpuStats {
     uint64_t ticks, maxTicks, beforeUs, transferUs, waitUs;
     unsigned accepted, queued, longIntervals, intervals[4], serial, gpuInGap, overBudget;
     uint64_t intervalUs, serialUs, gapUs, gpuTailUs;
+    unsigned jobsInGap, singleJobs;
+    uint64_t preSubmitUs, jobUs, postJobUs, jobTicks;
 };
 
 struct MuyuGpuTrace {
     struct Frame { uint64_t id, validated, transfer, pending, waited; };
     Frame slots[64];
     uint64_t lastAccepted, lastId, lastRetired, lastGpu;
+    uint64_t lastSubmit, lastTicks;
+    unsigned gapRetires;
 
     // Adjacent validations only. A long pause can include an idle desktop.
     void arrival(uint64_t us, uint64_t id, uint64_t depth, MuyuGpuStats &s) {
@@ -33,6 +37,18 @@ struct MuyuGpuTrace {
                     if (lastGpu > lastRetired && lastGpu <= us) {
                         ++s.gpuInGap;
                         s.gpuTailUs += us - lastGpu;
+                        // Use the submit time carried by that very retirement.
+                        // Keep only one stamped job wholly inside the gap.
+                        if (lastSubmit >= lastRetired && lastSubmit <= lastGpu && lastTicks) {
+                            ++s.jobsInGap;
+                            if (gapRetires == 1) {
+                                ++s.singleJobs;
+                                s.preSubmitUs += lastSubmit - lastRetired;
+                                s.jobUs += lastGpu - lastSubmit;
+                                s.postJobUs += us - lastGpu;
+                                s.jobTicks += lastTicks;
+                            }
+                        }
                     }
                 }
             }
@@ -48,10 +64,14 @@ struct MuyuGpuTrace {
         if (r.event == GpuTraceRecovery) ++s.recoveries;
         if (r.event == GpuTraceRetire) {
             lastGpu = r.us;
+            lastSubmit = v[3];
+            lastTicks = 0;
+            if (lastRetired) ++gapRetires;
             ++s.retired;
             // Same CP stamp validity rules as NativeAdrenoSubmit::noteJobTime.
             if (v[6] == 31 && v[5] > v[4] && v[5] - v[4] < 19200000ULL * 60) {
                 const uint64_t ticks = v[5] - v[4];
+                if (!v[7]) lastTicks = ticks; // exclude replays
                 ++s.stamped;
                 s.ticks += ticks;
                 if (ticks > s.maxTicks) s.maxTicks = ticks;
@@ -77,7 +97,10 @@ struct MuyuGpuTrace {
         if (v[1] != 6) return;
         if (f.transfer && f.transfer <= r.us && !f.pending) {
             ++s.frames;
-            if (v[0] == lastId) lastRetired = r.us;
+            if (v[0] == lastId) {
+                lastRetired = r.us;
+                gapRetires = 0;
+            }
             if (r.us - f.validated > 16667) ++s.overBudget;
             s.beforeUs += f.transfer - f.validated;
             s.transferUs += r.us - f.transfer;

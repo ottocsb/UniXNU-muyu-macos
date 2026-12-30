@@ -53,5 +53,30 @@ int main() {
     assert(s.accepted == 7 && s.queued == 1 && s.longIntervals == 1);
     for (auto n : s.intervals) assert(n == 1);
     assert(s.intervalUs == 205000 && s.serial == 1);
-    puts("PASS: stamps, interleaving, waits, unmatched completions, cadence, gaps and exclusions");
+    auto gap = [&](uint64_t submit, uint64_t stamp, uint64_t replay, bool multiple) {
+        t = {};
+        s = {};
+        event(100, 1, 1);
+        event(200, 1, 7);
+        event(300, 1, 6);
+        if (multiple) t.observe({0, 400, GpuTraceRetire, 0, {}}, s);
+        t.observe({0, 2000, GpuTraceRetire, 0, {1,0,0,submit,200,19400,stamp,replay}}, s);
+        s = {};
+        event(2200, 2, 1);
+    };
+    gap(800, 31, 0, false);
+    assert(s.singleJobs == 1 && s.jobsInGap == 1 && s.jobTicks == 19200);
+    assert(s.preSubmitUs == 500 && s.jobUs == 1200 && s.postJobUs == 200);
+    assert(s.preSubmitUs + s.jobUs + s.postJobUs == s.gapUs);
+    gap(800, 31, 0, true);
+    assert(s.singleJobs == 0 && s.jobsInGap == 1);
+    gap(299, 31, 0, false);
+    assert(!s.jobsInGap);
+    gap(2001, 31, 0, false);
+    assert(!s.jobsInGap);
+    gap(800, 7, 0, false);
+    assert(!s.jobsInGap);
+    gap(800, 31, 1, false);
+    assert(!s.jobsInGap);
+    puts("PASS: stamps, waits, cadence, single-job timing, overlaps, invalid times and replays");
 }
