@@ -11,7 +11,7 @@ PERF = re.compile(
 )
 MAPPING = re.compile(r" mappings=(\d+) map_us=(\d+) flush_us=(\d+) release_us=(\d+)")
 TRACE = re.compile(
-    r"\[\s*(\d+\.\d+)\]: .*?muyu trace: submit=(\d+) retire=(\d+) stamped=(\d+) ticks=(\d+) max_ticks=(\d+) "
+    r"muyu trace: submit=(\d+) retire=(\d+) stamped=(\d+) ticks=(\d+) max_ticks=(\d+) "
     r"frames=(\d+) before_us=(\d+) transfer_us=(\d+) waits=(\d+) wait_us=(\d+) unmatched=(\d+) lost=(\d+) recovery=(\d+)"
 )
 BOOT = re.compile(r"vm_page_bootstrap: (\d+) free pages, (\d+) wired pages")
@@ -81,10 +81,10 @@ def summarize(lines, start, end):
                 samples.append(row)
                 if timing := MAPPING.match(line, match.end()):
                     mappings.append(tuple(map(int, timing.groups())))
-                # Trace is printed just before PERF. A preceding message without
-                # a newline can supply the trace line's older timestamp.
+                # Trace may be joined to unrelated output with no timestamp.
+                # Use the paired PERF interval for both records.
                 if trace:
-                    traces.append(tuple(map(int, trace.groups()[1:])))
+                    traces.append(tuple(map(int, trace.groups())))
             trace = None
     print(f"unused slots={unused} candidate runs={len(candidates)} "
           f"before span check={sum(hi-lo for lo, hi in candidates) / 2**20:.2f} MiB")

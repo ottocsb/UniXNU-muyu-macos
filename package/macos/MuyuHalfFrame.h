@@ -19,3 +19,16 @@ struct MuyuHalfFrame {
 
 extern "C" void muyu_convert_half_frame(const MuyuHalfFrame *frame);
 extern "C" void muyu_mapping_us(uint64_t map, uint64_t flush, uint64_t release);
+
+// Each cache band starts at a 512 KiB boundary relative to the mapping.
+// Keep a partial final band and cover the full mapping, including row padding.
+struct MuyuCacheBands {
+    static constexpr uint32_t bytes = 512u * 1024u;
+    uint32_t length;
+    uint32_t count() const { return length / bytes + (length % bytes != 0); }
+    uint32_t size(uint32_t index) const {
+        const uint32_t left = length - index * bytes;
+        return left < bytes ? left : bytes;
+    }
+};
+extern "C" void muyu_flush_frame(uint64_t address, unsigned length);

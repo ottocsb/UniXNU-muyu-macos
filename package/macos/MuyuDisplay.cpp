@@ -178,19 +178,36 @@ static IOService *makeNub(const PE_Video &video) {
 // One built-in display. The caller participates and keeps both mappings alive
 // until every claimed band has been written and drained on its own CPU.
 static IOLock *halfGate;
-static const MuyuHalfFrame *halfFrame;
+extern "C" void flush_dcache64(addr64_t address, unsigned length, int physical);
+
+struct HalfJob {
+    const MuyuHalfFrame *pixels;
+    uint64_t address;
+    MuyuCacheBands cache;
+    uint32_t count() const {
+        return pixels ? (pixels->height + 31) / 32 : cache.count();
+    }
+    void run(uint32_t band) const {
+        if (pixels) {
+            const uint32_t begin = band * 32;
+            const uint32_t remaining = pixels->height - begin;
+            pixels->rows(begin, begin + (remaining < 32 ? remaining : 32));
+        } else {
+            flush_dcache64(address + uint64_t(band) * MuyuCacheBands::bytes, cache.size(band), false);
+        }
+    }
+};
+static const HalfJob *halfFrame;
 static uint32_t halfNext, halfActive;
 
 // Enter and leave with halfGate held. A helper can join a frame at any time.
 static void convertBands() {
-    const MuyuHalfFrame *frame = halfFrame;
+    const HalfJob *frame = halfFrame;
     ++halfActive;
-    while (halfNext < frame->height) {
-        const uint32_t begin = halfNext;
-        halfNext += frame->height - begin < 32 ? frame->height - begin : 32;
-        const uint32_t end = halfNext;
+    while (halfNext < frame->count()) {
+        const uint32_t band = halfNext++;
         IOLockUnlock(halfGate);
-        frame->rows(begin, end);
+        frame->run(band);
         IOLockLock(halfGate);
     }
     __asm__ volatile("dsb sy" ::: "memory");
@@ -200,7 +217,7 @@ static void convertBands() {
 static void halfWorker(void *, wait_result_t) {
     IOLockLock(halfGate);
     for (;;) {
-        while (!halfFrame || halfNext == halfFrame->height)
+        while (!halfFrame || halfNext == halfFrame->count())
             IOLockSleep(halfGate, &halfFrame, THREAD_UNINT);
         convertBands();
     }
@@ -221,11 +238,7 @@ static void startHalfWorkers() {
     printf("muyu display: half workers=%u\n", started);
 }
 
-extern "C" void muyu_convert_half_frame(const MuyuHalfFrame *frame) {
-    if (!halfGate) {
-        frame->rows(0, frame->height);
-        return;
-    }
+static void runHalfJob(const HalfJob *frame) {
     IOLockLock(halfGate);
     while (halfFrame) IOLockSleep(halfGate, &halfNext, THREAD_UNINT);
     halfNext = 0;
@@ -236,6 +249,24 @@ extern "C" void muyu_convert_half_frame(const MuyuHalfFrame *frame) {
     halfFrame = nullptr;
     IOLockWakeup(halfGate, &halfNext, true);
     IOLockUnlock(halfGate);
+}
+
+extern "C" void muyu_convert_half_frame(const MuyuHalfFrame *frame) {
+    if (!halfGate) {
+        frame->rows(0, frame->height);
+        return;
+    }
+    const HalfJob job = {frame, 0, {0}};
+    runHalfJob(&job);
+}
+
+extern "C" void muyu_flush_frame(uint64_t address, unsigned length) {
+    if (!halfGate || length <= MuyuCacheBands::bytes || (address & 0x3fff)) {
+        flush_dcache64(address, length, false);
+        return;
+    }
+    const HalfJob job = {nullptr, address, {length}};
+    runHalfJob(&job);
 }
 
 // bsd_autoconf, after IOKitBSDInit: IOSurface matches the IOBSD resource.

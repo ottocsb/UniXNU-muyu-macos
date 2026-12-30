@@ -36,10 +36,20 @@ static void compare(uint32_t width, uint32_t height, uint32_t pad, const uint16_
     assert(cpu == air);
 }
 int main() {
+    for (uint32_t length : {0u, 1u, 524287u, 524288u, 524289u, 3200u * 2136 * 8, 0xffffffffu}) {
+        MuyuCacheBands cache{length};
+        uint64_t covered = 0;
+        for (uint32_t i = 0; i < cache.count(); ++i) {
+            assert(covered == uint64_t(i) * cache.bytes);
+            assert(cache.size(i) && cache.size(i) <= cache.bytes);
+            covered += cache.size(i);
+        }
+        assert(covered == length);
+    }
     for (auto thresholds : {native_half::kEncoded, native_half::kLinear}) {
         compare(3200, 2136, 0, thresholds);
         compare(3199, 67, 6, thresholds);
         compare(1, 1, 2, thresholds);
     }
-    puts("PASS: 6 host AIR/CPU comparisons, 3200x2136, both encodings, padding and edge groups");
+    puts("PASS: 7 cache ranges, 6 host AIR/CPU comparisons, 3200x2136, both encodings, padding and edge groups");
 }

@@ -324,10 +324,14 @@ def insert_once(text, needle, addition, before=False):
 
 display = insert_once(display, '        IOMemoryMap *source=memory->map(kIOMapAnywhere|kIOMapReadOnly|kIOMapCopybackCache);',
                       '        const uint64_t muyuMapStart=nowUs();\n', before=True)
-display = insert_once(display, '        flush_dcache64((addr64_t)source->getVirtualAddress(),(unsigned)source->getLength(),false);',
-                      '        const uint64_t muyuMapped=nowUs();\n', before=True)
-display = insert_once(display, '        flush_dcache64((addr64_t)source->getVirtualAddress(),(unsigned)source->getLength(),false);',
-                      '\n        const uint64_t muyuFlushed=nowUs();')
+flush = '        flush_dcache64((addr64_t)source->getVirtualAddress(),(unsigned)source->getLength(),false);'
+require(display.count(flush) == 1, 'Unexpected source cache maintenance')
+display = display.replace(flush, """        const uint64_t muyuMapped=nowUs();
+        if (nativeFull && half)
+            muyu_flush_frame(source->getVirtualAddress(), (unsigned)source->getLength());
+        else
+            flush_dcache64((addr64_t)source->getVirtualAddress(),(unsigned)source->getLength(),false);
+        const uint64_t muyuFlushed=nowUs();""")
 display = insert_once(display, '            shadowValid=false;OSSafeReleaseNULL(source);transferred=true;countFormat(9);',
                       '            const uint64_t muyuRelease=nowUs();\n', before=True)
 display = insert_once(display, '            shadowValid=false;OSSafeReleaseNULL(source);transferred=true;countFormat(9);',
