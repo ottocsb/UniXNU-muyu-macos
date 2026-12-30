@@ -36,7 +36,7 @@
 
 要做的事：
 
-1. 用 P45 作对照，测量请求间隔、同步通知和前帧完成后的等待时间，再评估 GPU 转换。当前 `MuyuDisplay.cpp` 的 `native_legacy_gpu_offer` 固定返回 false。接入 GopFramebuffer 的 NativeGOPPresenter 还需匹配的用户态接收端，验证 RGBA16F_ENCODED 到 BGRX8888 转换、完成通知和客户退出时的 CPU 回退。
+1. [P46 实机结果](MACOS.md#p46-实机结果)显示触摸后 110 个间隔中，完成标记至下次验证均值 21.989 ms。下一步分开计量 GPU 提交前和提交后耗时。当前 `MuyuDisplay.cpp` 的 `native_legacy_gpu_offer` 固定返回 false。接入 GopFramebuffer 的 NativeGOPPresenter 还需匹配的用户态接收端，验证 RGBA16F_ENCODED 到 BGRX8888 转换、完成通知和客户退出时的 CPU 回退。
 2. 分开验证直接扫描输出。当前 NativeMetal 版本 `16b0bf51252e8b41ef8315dc8b70d90d4989138e` 在 `rust/metal-plan/src/batch_builder.rs` 的 PresentScanout 分支调用 `layout.rs` 的 validate_gop_scanout_target，只接受 3048×2032 或 3000×2120。muyu 为 3200×2136，需先确认板级布局、步长、缓冲长度和同步机制。这个限制仅针对该调用路径，不能据此断言普通 GPU 计算转换也受限。
 3. 记录基线：每帧复制耗时、每秒提交帧数、各核频率、CPU 占用最高的进程、可用内存和压缩量。空闲、拖动窗口、打开应用三种场景各测一次。
 4. 按基线判断瓶颈在画面复制、CPU 频率、GPU、内存还是后台进程。

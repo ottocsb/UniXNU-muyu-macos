@@ -698,6 +698,18 @@ clang++-18 -std=c++17 -O2 -Wall -Wextra -Werror -IUniXNU/drivers/GopFramebuffer 
 
 映射、缓存维护、转换写入、释放平均各为 0.084、2.969、10.392、0.584 ms。传输至完成均值 14.048 ms，较 P44 低 48.9%。两次操作负载不同。约一秒的采样区间中最高复制率为 26.89 次/秒，连续十个区间最高 21.81 次/秒。复制率不表示面板刷新率或持续拖动帧率。
 
+## P46 显示请求间隔（临时启动）
+
+核对 UniXNU GPU 适配文档、组件目录、LLM-Docs 和 GopFramebuffer 的 NativeLegacyDisplay.cpp。沿用 P43 平台配置和 P45 的显示、GPU 与数据路径，固件从 P35 应用 `patches/uefi/muyu-macos-p46.patch`。内核 SHA-256 为 `58ceca05db5482b9dd29fe87d3af3d59deef4f5b3f54d62500635f0d5cb33346`，镜像为 `8802a6cec9d2ad4cd3a6364b9306d2cd411b5b8d4e2ff2c67244ace466fccccb`。
+
+按连续请求编号统计事件 1 的间隔。超过 100 ms 单列，只有前一请求已出现事件 6 才拆分间隔。事件 6 在原始 completeCurrentSwap 调用前，间隔包含后续完成通知。事件 1 记录驱动验证通过的时刻。VSync 钩子单独记录配置频率、通知次数和定时器超期重排，不能据此测量物理刷新率。
+
+### P46 实机结果
+
+第 205.327 秒自动复位，已返回 Android。日志 481816 字节，SHA-256 为 `8ee2125ddc5049de56d938e78948a3d9aae4b98d8292e702b09d66c06223a482`。全程 376 次复制，446 个 GPU 作业，未见 panic、追踪丢失或 GPU 恢复。配置 60 Hz，钩子记录 0 次通知。第 85 至 205 秒只有 3 次复制，截图停留在中文信息对话框。
+
+第 57.748 秒开始记录触摸。运行 `python3 scripts/summarize-muyu-macos.py <日志> --start 57.8 --end 61.9`，4.017 秒内复制 110 次（27.38 次/秒）。110 个相邻间隔平均 36.670 ms，前次验证至完成标记 14.681 ms，至下一次验证还需 21.989 ms。40 次验证至完成超过 16667 微秒。没有验证排队或显示 fence 等待。全部 110 个间隔中都有 GPU 作业完成，末次完成到验证平均 0.274 ms。全局 GPU 作业与显示请求尚无逐帧归属关系。该样本未验证持续拖动 30 FPS。
+
 ## 安装到 boot_a（尚未执行）
 
 系统镜像和 Data 已在 `unixnu`，独立启动只需再写 `boot_a`。`vbmeta`、`init_boot`、`vendor_boot`、`recovery_a`、`userdata` 都不改。

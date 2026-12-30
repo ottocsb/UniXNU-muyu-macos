@@ -334,7 +334,12 @@ void native_legacy_swap_stage(unsigned) {}
 void native_legacy_pm_observed(unsigned, IOReturn, unsigned long) {}
 void native_legacy_frame_colors_observed(const uint32_t *, const uint64_t *, uint64_t) {}
 void native_legacy_retirement_observed(IOService *) {}
-void native_legacy_vsync_observed(unsigned, unsigned) {}
+static unsigned vsyncTicks, vsyncLate, vsyncRate;
+void native_legacy_vsync_observed(unsigned event, unsigned hz) {
+    if (event == 4) __atomic_store_n(&vsyncRate, hz, __ATOMIC_RELAXED);
+    if (event == 1) __atomic_fetch_add(&vsyncTicks, 1u, __ATOMIC_RELAXED);
+    if (event == 3) __atomic_fetch_add(&vsyncLate, 1u, __ATOMIC_RELAXED);
+}
 bool native_legacy_gpu_offer(void *, IOMemoryDescriptor *, uint64_t, uint32_t, uint32_t, uint32_t) {return false;}
 void native_legacy_gpu_fallback_observed(int) {}
 }
@@ -354,6 +359,11 @@ extern "C" void muyu_report_gpu_trace(void) {
         for (unsigned j = 0; j < bytes / sizeof(rows[0]); ++j) trace.observe(rows[j], s);
         if (bytes < sizeof(rows)) break;
     }
+    printf("muyu pace: hz=%u notify=%u late=%u accepted=%u queued=%u long=%u bins=%u,%u,%u,%u interval_us=%llu serial=%u serial_us=%llu gap_us=%llu gpu_gap=%u tail_us=%llu over=%u\n",
+           __atomic_load_n(&vsyncRate, __ATOMIC_RELAXED), __atomic_exchange_n(&vsyncTicks, 0u, __ATOMIC_RELAXED),
+           __atomic_exchange_n(&vsyncLate, 0u, __ATOMIC_RELAXED), s.accepted, s.queued, s.longIntervals,
+           s.intervals[0], s.intervals[1], s.intervals[2], s.intervals[3], s.intervalUs, s.serial, s.serialUs,
+           s.gapUs, s.gpuInGap, s.gpuTailUs, s.overBudget);
     printf("muyu trace: submit=%u retire=%u stamped=%u ticks=%llu max_ticks=%llu frames=%u before_us=%llu transfer_us=%llu waits=%u wait_us=%llu unmatched=%u lost=%llu recovery=%u\n",
            s.submitted, s.retired, s.stamped, s.ticks, s.maxTicks, s.frames, s.beforeUs,
            s.transferUs, s.waits, s.waitUs, s.unmatched, lost, s.recoveries);

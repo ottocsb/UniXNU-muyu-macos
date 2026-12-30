@@ -10,6 +10,11 @@ PERF = re.compile(
     r"avg_us=(\d+) max_us=(\d+) bytes=(\d+) missed=(\d+) free_pages=(\d+) compressed_pages=(\d+)"
 )
 MAPPING = re.compile(r" mappings=(\d+) map_us=(\d+) flush_us=(\d+) release_us=(\d+)")
+PACE = re.compile(
+    r"muyu pace: hz=(\d+) notify=(\d+) late=(\d+) accepted=(\d+) queued=(\d+) long=(\d+) "
+    r"bins=(\d+),(\d+),(\d+),(\d+) interval_us=(\d+) serial=(\d+) serial_us=(\d+) "
+    r"gap_us=(\d+) gpu_gap=(\d+) tail_us=(\d+) over=(\d+)"
+)
 TRACE = re.compile(
     r"muyu trace: submit=(\d+) retire=(\d+) stamped=(\d+) ticks=(\d+) max_ticks=(\d+) "
     r"frames=(\d+) before_us=(\d+) transfer_us=(\d+) waits=(\d+) wait_us=(\d+) unmatched=(\d+) lost=(\d+) recovery=(\d+)"
@@ -34,10 +39,30 @@ def summarize_trace(rows, intervals):
               f"transfer-to-retire={transfer/1000/frames:.3f}ms waits={waits} wait-total={wait/1000:.3f}ms")
 
 
+def summarize_pace(rows, intervals):
+    rates = sorted({row[0] for row in rows})
+    (_, notify, late, accepted, queued, pauses, a, b, c, d, elapsed,
+     serial, serial_us, gap, gpu, tail, over, ms) = map(sum, zip(*rows))
+    print(f"pace intervals={len(rows)}/{intervals} configured={rates}Hz "
+          f"notifications={notify} ({notify*1000/ms:.2f}/s) late={late} "
+          f"accepted={accepted} queued={queued} validation-to-retire>16667us={over}")
+    print(f"validation intervals <=20/35/50/100ms={a}/{b}/{c}/{d} >100ms={pauses}")
+    if a+b+c+d:
+        print(f"validation interval <=100ms mean={elapsed/1000/(a+b+c+d):.3f}ms")
+    if serial:
+        print(f"serial pairs={serial} interval={serial_us/1000/serial:.3f}ms "
+              f"previous-validation-to-retire={(serial_us-gap)/1000/serial:.3f}ms "
+              f"retire-to-next-validation={gap/1000/serial:.3f}ms")
+    if gpu:
+        print(f"gaps with global GPU retirement={gpu} last-retire-to-validation={tail/1000/gpu:.3f}ms")
+
+
 def summarize(lines, start, end):
     samples = []
     traces = []
     mappings = []
+    pacing = []
+    pace = None
     trace = None
     candidates = []
     unused = 0
@@ -71,6 +96,8 @@ def summarize(lines, start, end):
                 span = lo, hi
             if reason == "candidate":
                 candidates.append((lo, hi))
+        if hit := PACE.search(line):
+            pace = hit
         if hit := TRACE.search(line):
             trace = hit
         if match := PERF.search(line):
@@ -79,6 +106,8 @@ def summarize(lines, start, end):
             # Only include complete intervals inside the chosen scene.
             if t - row[0] / 1000 >= start and t <= end:
                 samples.append(row)
+                if pace:
+                    pacing.append((*map(int, pace.groups()), row[0]))
                 if timing := MAPPING.match(line, match.end()):
                     mappings.append(tuple(map(int, timing.groups())))
                 # Trace may be joined to unrelated output with no timestamp.
@@ -86,6 +115,7 @@ def summarize(lines, start, end):
                 if trace:
                     traces.append(tuple(map(int, trace.groups())))
             trace = None
+            pace = None
     print(f"unused slots={unused} candidate runs={len(candidates)} "
           f"before span check={sum(hi-lo for lo, hi in candidates) / 2**20:.2f} MiB")
     if total and total[0] and not runs:
@@ -124,6 +154,8 @@ def summarize(lines, start, end):
                   f"map={mapped/1000/n:.3f}ms flush={flushed/1000/n:.3f}ms release={released/1000/n:.3f}ms")
     if traces:
         summarize_trace(traces, len(samples))
+    if pacing:
+        summarize_pace(pacing, len(samples))
 
 
 if __name__ == "__main__":

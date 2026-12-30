@@ -6,17 +6,48 @@
 struct MuyuGpuStats {
     unsigned submitted, retired, stamped, frames, waits, unmatched, recoveries;
     uint64_t ticks, maxTicks, beforeUs, transferUs, waitUs;
+    unsigned accepted, queued, longIntervals, intervals[4], serial, gpuInGap, overBudget;
+    uint64_t intervalUs, serialUs, gapUs, gpuTailUs;
 };
 
 struct MuyuGpuTrace {
     struct Frame { uint64_t id, validated, transfer, pending, waited; };
     Frame slots[64];
+    uint64_t lastAccepted, lastId, lastRetired, lastGpu;
+
+    // Adjacent validations only. A long pause can include an idle desktop.
+    void arrival(uint64_t us, uint64_t id, uint64_t depth, MuyuGpuStats &s) {
+        ++s.accepted;
+        if (depth > 1) ++s.queued;
+        if (lastAccepted && us >= lastAccepted && id == lastId + 1) {
+            const uint64_t dt = us - lastAccepted;
+            if (dt > 100000) ++s.longIntervals;
+            else {
+                ++s.intervals[dt <= 20000 ? 0 : dt <= 35000 ? 1 : dt <= 50000 ? 2 : 3];
+                s.intervalUs += dt;
+                if (lastRetired >= lastAccepted && lastRetired <= us) {
+                    ++s.serial;
+                    s.serialUs += dt;
+                    s.gapUs += us - lastRetired;
+                    // Global GPU activity, no assumption of surface ownership.
+                    if (lastGpu > lastRetired && lastGpu <= us) {
+                        ++s.gpuInGap;
+                        s.gpuTailUs += us - lastGpu;
+                    }
+                }
+            }
+        }
+        lastId = id;
+        lastAccepted = us;
+        lastRetired = 0;
+    }
 
     void observe(const NativeGpuTraceRecord &r, MuyuGpuStats &s) {
         const auto *v = r.value;
         if (r.event == GpuTraceSubmit) ++s.submitted;
         if (r.event == GpuTraceRecovery) ++s.recoveries;
         if (r.event == GpuTraceRetire) {
+            lastGpu = r.us;
             ++s.retired;
             // Same CP stamp validity rules as NativeAdrenoSubmit::noteJobTime.
             if (v[6] == 31 && v[5] > v[4] && v[5] - v[4] < 19200000ULL * 60) {
@@ -29,6 +60,7 @@ struct MuyuGpuTrace {
         if (r.event != GpuTraceDisplay) return;
         Frame &f = slots[v[0] % 64];
         if (v[1] == 1 && v[0]) {
+            arrival(r.us, v[0], v[8], s);
             f = {v[0], r.us, 0, 0, 0};
             return;
         }
@@ -45,6 +77,8 @@ struct MuyuGpuTrace {
         if (v[1] != 6) return;
         if (f.transfer && f.transfer <= r.us && !f.pending) {
             ++s.frames;
+            if (v[0] == lastId) lastRetired = r.us;
+            if (r.us - f.validated > 16667) ++s.overBudget;
             s.beforeUs += f.transfer - f.validated;
             s.transferUs += r.us - f.transfer;
             s.waitUs += f.waited;

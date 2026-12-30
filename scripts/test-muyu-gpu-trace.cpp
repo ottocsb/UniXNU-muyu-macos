@@ -32,5 +32,26 @@ int main() {
     event(140, 67, 1);
     event(150, 3, 6);
     assert(s.frames == 2 && s.unmatched == 3);
-    puts("PASS: hardware stamps, interleaved swaps, cross-sample waits, unmatched completions");
+    assert(s.serial == 1 && s.gapUs == 25 && s.gpuInGap == 0);
+    t = {};
+    s = {};
+    event(1000, 1, 1);
+    event(1100, 1, 7);
+    event(18000, 1, 6);
+    assert(s.overBudget == 1);
+    s = {};
+    t.observe({0, 30000, GpuTraceRetire, 0, {}}, s);
+    event(36000, 2, 1);
+    assert(s.serial == 1 && s.serialUs == 35000 && s.gapUs == 18000);
+    assert(s.gpuInGap == 1 && s.gpuTailUs == 6000);
+    t.observe({0, 56000, GpuTraceDisplay, 0, {3,1,0,0,0,0,0,0,2}}, s);
+    event(106000, 4, 1);
+    event(206000, 5, 1);
+    event(306001, 6, 1);
+    event(310000, 8, 1); // skipped ID
+    event(309999, 9, 1); // out of order
+    assert(s.accepted == 7 && s.queued == 1 && s.longIntervals == 1);
+    for (auto n : s.intervals) assert(n == 1);
+    assert(s.intervalUs == 205000 && s.serial == 1);
+    puts("PASS: stamps, interleaving, waits, unmatched completions, cadence, gaps and exclusions");
 }
