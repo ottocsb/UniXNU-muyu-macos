@@ -662,6 +662,8 @@ clang++-18 -std=c++17 -O2 -Wall -Wextra -Werror -IUniXNU/drivers/GopFramebuffer 
 
 转换写入均值下降 78.4%，传输至完成均值下降 62.7%。后者还包括约 13.3 ms 的其他开销，需分开测量映射、缓存维护及结束处理。该时段每秒采样内最高复制率约 20.96 次/秒，不能等同面板刷新率。尚未验证 30 FPS 持续拖动、长期温度和撕裂情况。P43 仍为 CPU 写屏，未改变 NativeMetal。辅助线程仅在带测试参数的镜像上启用。
 
+用户实机反馈（2026-12-30）：P43 的操作流畅度明显优于此前体验过的版本。后续以 P43 作为交互体验对照，实际显示帧率与面板刷新率仍需分别测量。
+
 ## 安装到 boot_a（尚未执行）
 
 系统镜像和 Data 已在 `unixnu`，独立启动只需再写 `boot_a`。`vbmeta`、`init_boot`、`vendor_boot`、`recovery_a`、`userdata` 都不改。
